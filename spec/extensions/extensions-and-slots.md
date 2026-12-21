@@ -69,6 +69,7 @@
 4. **启停**：`PATCH /api/v1/extensions/{id} {enabled}` → `extension_installations.enabled` + `ToolRegistry.setEnabled`；停用工具不参与模型可见列表。审计 `extension.update`。
 5. **版本历史与回滚**：`GET /extensions/{id}/versions`；`POST /versions/{version}/rollback` 校验归档在 `.versions` 内且 manifest id 一致，覆盖运行目录并切 active。审计 `extension.rollback`。
 6. **日志/健康**：`GET /extensions/{id}/logs?tail=200`、`GET /extensions/{id}/health` 供管理端抽屉展示运行状态、连接状态、lastError、stderr 日志。
+7. **卸载**：`DELETE /api/v1/extensions/{id}` 仅允许卸载非内置、非目录扫描加载的管理端安装插件；其他 workspace 仍有该扩展的安装记录时返回 400，否则删除本 workspace 的安装记录/配置/版本归档、注销工具并清理安装目录（同 id 目录插件重新加载）。审计 `extension.uninstall`。
 
 ## 6. 槽位管理
 
