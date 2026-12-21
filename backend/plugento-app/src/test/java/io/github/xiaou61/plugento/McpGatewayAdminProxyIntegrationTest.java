@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
@@ -77,6 +78,16 @@ class McpGatewayAdminProxyIntegrationTest {
                 out.write(body);
             }
         });
+        fakeGateway.createContext("/admin/api/stream", exchange -> {
+            lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write("data: {\"type\":\"call.completed\",\"data\":{\"id\":\"1\"}}\n\n"
+                        .getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+        });
         fakeGateway.createContext("/v1/mcp/tools/list", exchange -> {
             dataPlaneAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
             byte[] body = ("{\"serverRef\":\"excel-mcp\",\"tools\":[{\"name\":\"echo\",\"description\":\"回显\","
@@ -131,6 +142,13 @@ class McpGatewayAdminProxyIntegrationTest {
         assertThat(lastBody.get()).contains("\"ref\":\"excel-mcp\"");
         assertThat(lastAuth.get()).isEqualTo("Bearer mcp-gw-test-internal-token");
 
+        lastAuth.set(null);
+        HttpResponse<String> stream = send("GET", "/api/v1/admin/mcp-gateway/stream", null, access, null);
+        assertThat(stream.statusCode()).isEqualTo(200);
+        assertThat(stream.headers().firstValue("Content-Type").orElse("")).contains("text/event-stream");
+        assertThat(stream.body()).contains("call.completed");
+        assertThat(lastAuth.get()).isEqualTo("Bearer mcp-gw-test-internal-token");
+
         HttpResponse<String> unknown = send("GET", "/api/v1/admin/mcp-gateway/not-allowed", null, access, null);
         assertThat(unknown.statusCode()).isEqualTo(404);
     }
@@ -160,6 +178,23 @@ class McpGatewayAdminProxyIntegrationTest {
                 .doesNotContain("gw-demo__echo");
         assertThat(send("GET", "/api/v1/extensions?page=1&size=50", null, access, null).body())
                 .doesNotContain("gw-demo");
+
+        // 从网关目录直接生成清单并接入插件
+        dataPlaneAuth.set(null);
+        HttpResponse<String> autoInstalled = send("POST", "/api/v1/extensions/gateway", Map.of(
+                "id", "gw-auto", "name", "网关目录接入", "description", "从网关选择 Server 生成",
+                "serverRef", "excel-mcp", "tools", List.of("echo"), "trustLevel", "community"), access, "application/json");
+        assertThat(autoInstalled.statusCode()).as(autoInstalled.body()).isEqualTo(200);
+        assertThat(autoInstalled.body()).contains("gw-auto").contains("excel-mcp").contains("removable");
+        assertThat(dataPlaneAuth.get()).isEqualTo("Bearer mcp-gw-test-internal-token");
+        assertThat(toolRegistry.listDescriptors().stream().map(ToolDescriptor::name))
+                .contains("gw-auto__echo");
+        assertThat(send("POST", "/api/v1/extensions/gateway", Map.of(
+                "id", "gw-auto", "name", "重复", "serverRef", "excel-mcp"), access, "application/json")
+                .statusCode()).isEqualTo(400);
+        assertThat(send("DELETE", "/api/v1/extensions/gw-auto", null, access, null).statusCode()).isEqualTo(204);
+        assertThat(toolRegistry.listDescriptors().stream().map(ToolDescriptor::name))
+                .doesNotContain("gw-auto__echo");
     }
 
     private byte[] buildGatewayPluginZip() throws Exception {

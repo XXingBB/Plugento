@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.install;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
+import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.builtin.mcp.McpToolProvider;
 import io.github.xiaou61.plugento.builtin.mcp.StdioMcpHost;
 import io.github.xiaou61.plugento.kernel.api.admin.ExtensionInstallApi;
@@ -23,6 +24,7 @@ import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationMapper
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationRow;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +38,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -102,7 +105,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
                 }
             }
             ExtensionManager.LoadedPlugin candidate = extensionManager.loadPluginDirectory(pluginRoot);
-            validateGatewayPlugin(candidate);
+            validateGatewayPlugin(candidate, workspaceId);
             String extensionId = candidate.manifest().id();
             String version = candidate.manifest().version();
             Path installRoot = Path.of(extensionManager.installDir()).toAbsolutePath().normalize();
@@ -200,7 +203,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         if (!extensionId.equals(candidate.manifest().id())) {
             throw new IllegalArgumentException("扩展版本包与目标扩展不一致");
         }
-        validateGatewayPlugin(candidate);
+        validateGatewayPlugin(candidate, workspaceId);
         Path target = installRoot.resolve(extensionId).normalize();
         if (Files.exists(target)) {
             deleteRecursively(target);
@@ -259,8 +262,63 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         AuditChanges.record(before, null);
     }
 
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public ExtensionView installGatewayPlugin(long workspaceId, GatewayPluginInstallRequest request) {
+        if (request == null || request.id() == null || request.id().isBlank()) {
+            throw new IllegalArgumentException("插件 id 不能为空");
+        }
+        String id = request.id().trim();
+        if (!id.matches("^[a-z0-9][a-z0-9-]*$") || id.length() > 64) {
+            throw new IllegalArgumentException("插件 id 仅支持小写字母、数字和连字符");
+        }
+        if (request.name() == null || request.name().isBlank()) {
+            throw new IllegalArgumentException("插件名称不能为空");
+        }
+        if (request.serverRef() == null || request.serverRef().isBlank()) {
+            throw new IllegalArgumentException("请选择 MCP Server");
+        }
+        String trustLevel = request.trustLevel() == null || request.trustLevel().isBlank()
+                ? "community" : request.trustLevel().trim().toLowerCase();
+        if (!List.of("community", "verified").contains(trustLevel)) {
+            throw new IllegalArgumentException("网关插件可信等级仅支持 community 或 verified");
+        }
+        if (extensionManager.find(id).isPresent()) {
+            throw new IllegalArgumentException("插件 id 已存在：" + id);
+        }
+        Map<String, Object> mcp = new LinkedHashMap<>();
+        mcp.put("transport", "gateway");
+        mcp.put("serverRef", request.serverRef().trim());
+        if (request.tools().isEmpty()) {
+            mcp.put("tools", "*");
+        } else {
+            mcp.put("tools", request.tools());
+        }
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("apiVersion", "plugento/v1");
+        manifest.put("id", id);
+        manifest.put("name", request.name().trim());
+        manifest.put("version", "0.1.0");
+        manifest.put("kind", "tool-plugin");
+        manifest.put("description", request.description() == null ? "" : request.description().trim());
+        manifest.put("trustLevel", trustLevel);
+        manifest.put("mcp", mcp);
+        manifest.put("skills", List.of());
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(out)) {
+                zip.putNextEntry(new ZipEntry("plugin.json"));
+                zip.write(Json.stringify(manifest).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+            return installZip(workspaceId, id + ".zip", out.toByteArray());
+        } catch (IOException e) {
+            throw new IllegalStateException("生成网关插件包失败：" + e.getMessage(), e);
+        }
+    }
+
     /** 安装/回滚网关插件前经网关校验 serverRef 存在且白名单工具齐全；失败则不落安装记录。 */
-    private void validateGatewayPlugin(ExtensionManager.LoadedPlugin plugin) {
+    private void validateGatewayPlugin(ExtensionManager.LoadedPlugin plugin, long workspaceId) {
         if (plugin.mcp() == null) {
             return;
         }
@@ -270,7 +328,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         }
         List<McpToolDefinition> tools;
         try {
-            tools = client.listTools(plugin.mcp().serverRef());
+            tools = client.listTools(plugin.mcp().serverRef(), workspaceId);
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("校验 MCP Server 失败（" + plugin.mcp().serverRef() + "）："
                     + e.getMessage());

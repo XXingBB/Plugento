@@ -31,11 +31,23 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化加密器失败: %v", err)
 	}
-	st, err := store.Open(cfg.DBPath)
-	if err != nil {
-		log.Fatalf("打开数据库失败: %v", err)
+	var st store.Backend
+	if cfg.RedisURL != "" {
+		redisStore, err := store.OpenRedis(cfg.RedisURL, cfg.RedisPrefix)
+		if err != nil {
+			log.Fatalf("连接 Redis 失败: %v", err)
+		}
+		st = redisStore
+		defer redisStore.Close()
+		log.Printf("[mcp-gateway] 已启用 Redis 共享状态（prefix=%s）", redisStore.Prefix())
+	} else {
+		localStore, err := store.Open(cfg.DBPath)
+		if err != nil {
+			log.Fatalf("打开数据库失败: %v", err)
+		}
+		st = localStore
+		defer localStore.Close()
 	}
-	defer st.Close()
 	gw, err := gateway.New(cfg, st, box)
 	if err != nil {
 		log.Fatalf("初始化 MCP 网关失败: %v", err)

@@ -8,10 +8,18 @@ public record McpGatewayCallRequest(
         long workspaceId,
         Long sessionId,
         long runId,
-        String toolCallId) {
+        String toolCallId,
+        Long userId,
+        String userToken) {
+
+    public McpGatewayCallRequest(String serverRef, String tool, String argumentsJson, long workspaceId,
+            Long sessionId, long runId, String toolCallId) {
+        this(serverRef, tool, argumentsJson, workspaceId, sessionId, runId, toolCallId, null, null);
+    }
 
     public McpGatewayCallRequest {
         argumentsJson = argumentsJson == null || argumentsJson.isBlank() ? "{}" : argumentsJson;
         toolCallId = toolCallId == null ? "" : toolCallId;
+        userToken = userToken == null ? "" : userToken;
     }
 }

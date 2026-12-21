@@ -161,11 +161,17 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_MCP_GATEWAY_MAX_ARTIFACT_MB` | `20` | 单产物大小上限（MB） |
 | `PLUGENTO_MCP_GATEWAY_IDLE_SECONDS` | `600` | 托管 stdio 子进程空闲回收秒数 |
 | `PLUGENTO_MCP_GATEWAY_REQUEST_TIMEOUT_SECONDS` | `120` | 单次工具请求全局超时上限（与 Server `timeoutSeconds` 取较小值） |
+| `PLUGENTO_MCP_GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | 每个 MCP Server 每分钟 `tools/call` 上限；`0` 关闭限流（超限返回 HTTP 429） |
+| `PLUGENTO_MCP_GATEWAY_CIRCUIT_FAILURE_THRESHOLD` | `5` | 连续传输/协议失败达到阈值后打开熔断；`0` 关闭熔断 |
+| `PLUGENTO_MCP_GATEWAY_CIRCUIT_COOLDOWN_SECONDS` | `30` | 熔断冷却秒数；到期后半开允许一次探测，成功恢复、失败重新打开 |
+| `PLUGENTO_MCP_GATEWAY_HEALTH_INTERVAL_SECONDS` | `60` | 后台健康探测间隔（刷新启用 Server 的工具清单与 `lastError`，参与熔断状态）；`0` 关闭 |
+| `PLUGENTO_MCP_GATEWAY_REDIS_URL` 🔒 | 空 | 非空启用 Redis 共享状态（多实例）：Server 配置/workspace 凭据/OAuth 配置/调用日志、实时事件 Pub/Sub、限流/熔断、OAuth 令牌缓存与 `activeCalls` 均存 Redis；留空为单实例本地 SQLite + 进程内状态 |
+| `PLUGENTO_MCP_GATEWAY_REDIS_PREFIX` | `mgw:` | Redis key 与 Pub/Sub 频道前缀（多套网关共用同一 Redis 时隔离） |
 | `PLUGENTO_MCP_GATEWAY_ENABLED`（Plugento 后端） | `false` | 为 `true` 时注册 `McpGatewayAdminProxyController` 与 `mcp-gateway` 能力，管理端显示「MCP 网关」菜单 |
 | `PLUGENTO_MCP_GATEWAY_URL`（Plugento 后端） | `http://127.0.0.1:9100` | Plugento 后端访问内网 MCP 网关管理 API 的基地址 |
 | `PLUGENTO_MCP_GATEWAY_TOKEN`（Plugento 后端）🔒 | 空 | 与 Go 网关的 `PLUGENTO_MCP_GATEWAY_TOKEN` 保持一致；仅 Java 后端代理注入，不下发前端 |
 
-- 安全约束：`secretHeaders`/`secretEnv` 只以 `enc:v1:` 密文落库，接口只回显 key 名称；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。
+- 安全约束：`secretHeaders`/`secretEnv`/OAuth `clientSecret` 只以 `enc:v1:` 密文落库（SQLite 或 Redis，密钥只来自 `PLUGENTO_MCP_GATEWAY_SECRET_KEY`），接口只回显 key 名称；Redis 需启用认证并只允许内网访问；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错，不静默回退本地 SQLite。
 
 ### 5.6 测试专用
 

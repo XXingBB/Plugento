@@ -3,6 +3,8 @@ package io.github.xiaou61.plugento.web;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -46,6 +48,10 @@ public class McpGatewayAdminProxyController {
         String rest = restPath(request);
         if (!allowedPath(rest)) {
             writeError(response, HttpServletResponse.SC_NOT_FOUND, "接口不存在");
+            return;
+        }
+        if ("stream".equals(rest)) {
+            proxyStream(request, response, rest);
             return;
         }
         proxyJson(request, response, rest);
@@ -99,6 +105,49 @@ public class McpGatewayAdminProxyController {
         }
     }
 
+    private void proxyStream(HttpServletRequest request, HttpServletResponse response, String rest) throws IOException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(targetUri(request, rest))
+                .header("Accept", "text/event-stream")
+                .header("Cache-Control", "no-cache")
+                .GET();
+        if (!properties.token().isBlank()) {
+            builder.header("Authorization", "Bearer " + properties.token());
+        }
+        String lastEventId = request.getHeader("Last-Event-ID");
+        if (lastEventId != null && !lastEventId.isBlank()) {
+            builder.header("Last-Event-ID", lastEventId);
+        }
+        try {
+            HttpResponse<InputStream> upstream = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            response.setStatus(upstream.statusCode());
+            response.setContentType(upstream.headers().firstValue("Content-Type")
+                    .orElse("text/event-stream; charset=utf-8"));
+            response.setHeader("Cache-Control", "no-cache");
+            response.setHeader("X-Accel-Buffering", "no");
+            response.flushBuffer();
+            try (InputStream in = upstream.body()) {
+                OutputStream out = response.getOutputStream();
+                byte[] buffer = new byte[4096];
+                int read;
+                while ((read = in.read(buffer)) >= 0) {
+                    if (read > 0) {
+                        out.write(buffer, 0, read);
+                        out.flush();
+                        response.flushBuffer();
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            writeError(response, HttpServletResponse.SC_BAD_GATEWAY, "MCP 网关请求被中断");
+        } catch (IOException | RuntimeException e) {
+            if (!response.isCommitted()) {
+                log.warn("mcp gateway admin stream failed: {}", e.toString());
+                writeError(response, HttpServletResponse.SC_BAD_GATEWAY, "MCP 网关暂不可用");
+            }
+        }
+    }
+
     private byte[] readBody(HttpServletRequest request) throws IOException {
         byte[] raw = request.getInputStream().readAllBytes();
         return raw.length > MAX_BODY_BYTES ? null : raw;
@@ -122,7 +171,7 @@ public class McpGatewayAdminProxyController {
         if (rest.contains("..")) {
             return false;
         }
-        return rest.equals("overview")
+        return rest.equals("overview") || rest.equals("stream")
                 || rest.equals("servers") || rest.startsWith("servers/")
                 || rest.equals("calls") || rest.startsWith("calls/");
     }

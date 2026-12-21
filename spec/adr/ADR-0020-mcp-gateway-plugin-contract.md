@@ -1,8 +1,8 @@
 # ADR-0020 · MCP 网关接入下的插件契约（插件 = 能力接入包）
 
-- 状态：Accepted（2026-12-21 用户确认设计；P0 网关、P1 接入包与 §8 已实现，P2 治理待实现）
+- 状态：Accepted（2026-12-21 用户确认设计；P0 网关、P1 接入包、P2 治理与 §8 已实现，多实例共享状态由 [ADR-0021](ADR-0021-mcp-gateway-redis-shared-state.md) 补充实现）
 - 日期：2026-12-21
-- 进度：2026-12-21 已实现第 5 条 Agent 级工具范围（`plugin_keys_json`、运行时工具过滤与 `TOOL_NOT_ALLOWED` 二次校验、管理端「可用插件」向导/卡片）、P0 MCP 网关 MVP（`mcp-gateway/` 服务、管理端同级「MCP 网关」菜单/代理/基础页、网关侧产物上传回调）、P1 插件接入包适配（清单 `mcp` 字段与校验、`McpGatewayClient`/`GatewayMcpToolProvider`、安装/回滚网关校验 `serverRef` 与工具白名单、插件页接入形态标签、产物回调接收端点与 `ArtifactCollector` 衔接）与卸载接口 `DELETE /api/v1/extensions/{id}`；P2 其余治理待实现。
+- 进度：2026-12-21 已实现第 5 条 Agent 级工具范围（`plugin_keys_json`、运行时工具过滤与 `TOOL_NOT_ALLOWED` 二次校验、管理端「可用插件」向导/卡片）、P0 MCP 网关 MVP（`mcp-gateway/` 服务、管理端同级「MCP 网关」菜单/代理/基础页、网关侧产物上传回调）、P1 插件接入包适配（清单 `mcp` 字段与校验、`McpGatewayClient`/`GatewayMcpToolProvider`、安装/回滚网关校验 `serverRef` 与工具白名单、插件页接入形态标签、产物回调接收端点与 `ArtifactCollector` 衔接）、卸载接口 `DELETE /api/v1/extensions/{id}` 、P2 SSE 实时流转图（网关 `/admin/api/stream` 事件流 + 管理端实时流转 SVG）、限流/熔断/健康探测、调用日志 `runId/toolCallId` 过滤、`POST /api/v1/extensions/gateway` 目录一键接入、文档示例、按 workspace 凭据覆盖（`mcp_server_workspace_credentials` + 管理端点 + 管理端弹窗）、OAuth/OBO 令牌换取（`mcp_server_oauth` + `/admin/api/servers/{ref}/oauth` + 管理端弹窗 + 数据面 `userId/userToken` 透传）与调用日志跳转运行追踪；多实例共享状态（Redis 模式）见 [ADR-0021](ADR-0021-mcp-gateway-redis-shared-state.md)。
 - 相关：[extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)、[extensions/extensions-and-slots.md](../extensions/extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[ADR-0001](ADR-0001-microkernel-slots-and-sdks.md)
 
 ## 背景

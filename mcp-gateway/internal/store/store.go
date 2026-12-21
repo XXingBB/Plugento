@@ -42,6 +42,26 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mcp_server_workspace_credentials (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  server_id INTEGER NOT NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
+  workspace_id INTEGER NOT NULL,
+  secret_headers_enc TEXT NOT NULL DEFAULT '',
+  secret_env_enc TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE(server_id, workspace_id)
+);
+CREATE TABLE IF NOT EXISTS mcp_server_oauth (
+  server_id INTEGER PRIMARY KEY REFERENCES mcp_servers(id) ON DELETE CASCADE,
+  flow TEXT NOT NULL,
+  token_url TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_secret_enc TEXT NOT NULL DEFAULT '',
+  scope TEXT NOT NULL DEFAULT '',
+  audience TEXT NOT NULL DEFAULT '',
+  user_id_param TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mcp_call_logs (
   id TEXT PRIMARY KEY,
   ts TEXT NOT NULL,
@@ -304,6 +324,78 @@ func (s *Store) DeleteServerByRef(ref string) error {
 	return nil
 }
 
+// WorkspaceCredentials 是某个 Server 在指定工作区的凭据覆盖（密文），未设置时回退到 Server 级凭据。
+type WorkspaceCredentials struct {
+	SecretHeadersEnc string
+	SecretEnvEnc     string
+	Found            bool
+}
+
+func (s *Store) GetWorkspaceCredentials(serverID, workspaceID int64) (WorkspaceCredentials, error) {
+	var creds WorkspaceCredentials
+	err := s.db.QueryRow(`SELECT secret_headers_enc, secret_env_enc FROM mcp_server_workspace_credentials
+		WHERE server_id = ? AND workspace_id = ?`, serverID, workspaceID).Scan(&creds.SecretHeadersEnc, &creds.SecretEnvEnc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return WorkspaceCredentials{}, nil
+	}
+	if err != nil {
+		return WorkspaceCredentials{}, err
+	}
+	creds.Found = true
+	return creds, nil
+}
+
+func (s *Store) UpsertWorkspaceCredentials(serverID, workspaceID int64, headersEnc, envEnc string) error {
+	_, err := s.db.Exec(`INSERT INTO mcp_server_workspace_credentials
+		(server_id, workspace_id, secret_headers_enc, secret_env_enc, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(server_id, workspace_id) DO UPDATE SET
+			secret_headers_enc = excluded.secret_headers_enc,
+			secret_env_enc = excluded.secret_env_enc,
+			updated_at = excluded.updated_at`,
+		serverID, workspaceID, headersEnc, envEnc, nowText())
+	return err
+}
+
+func (s *Store) DeleteWorkspaceCredentials(serverID, workspaceID int64) error {
+	_, err := s.db.Exec(`DELETE FROM mcp_server_workspace_credentials WHERE server_id = ? AND workspace_id = ?`,
+		serverID, workspaceID)
+	return err
+}
+
+func (s *Store) GetOAuth(serverID int64) (domain.OAuthConfig, string, bool, error) {
+	var cfg domain.OAuthConfig
+	var secretEnc string
+	err := s.db.QueryRow(`SELECT flow, token_url, client_id, client_secret_enc, scope, audience, user_id_param
+		FROM mcp_server_oauth WHERE server_id = ?`, serverID).Scan(
+		&cfg.Flow, &cfg.TokenURL, &cfg.ClientID, &secretEnc, &cfg.Scope, &cfg.Audience, &cfg.UserIDParam)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.OAuthConfig{}, "", false, nil
+	}
+	if err != nil {
+		return domain.OAuthConfig{}, "", false, err
+	}
+	return cfg, secretEnc, true, nil
+}
+
+func (s *Store) UpsertOAuth(serverID int64, cfg domain.OAuthConfig, secretEnc string) error {
+	_, err := s.db.Exec(`INSERT INTO mcp_server_oauth
+		(server_id, flow, token_url, client_id, client_secret_enc, scope, audience, user_id_param, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(server_id) DO UPDATE SET
+			flow = excluded.flow, token_url = excluded.token_url, client_id = excluded.client_id,
+			client_secret_enc = excluded.client_secret_enc, scope = excluded.scope,
+			audience = excluded.audience, user_id_param = excluded.user_id_param,
+			updated_at = excluded.updated_at`,
+		serverID, cfg.Flow, cfg.TokenURL, cfg.ClientID, secretEnc, cfg.Scope, cfg.Audience, cfg.UserIDParam, nowText())
+	return err
+}
+
+func (s *Store) DeleteOAuth(serverID int64) error {
+	_, err := s.db.Exec(`DELETE FROM mcp_server_oauth WHERE server_id = ?`, serverID)
+	return err
+}
+
 func nullableTime(t *time.Time) any {
 	if t == nil {
 		return nil
@@ -329,7 +421,7 @@ func (s *Store) InsertCallLog(entry domain.CallLog) error {
 	return err
 }
 
-func (s *Store) ListCallLogs(limit, offset int, serverRef, status string) ([]domain.CallLog, int64, error) {
+func (s *Store) ListCallLogs(limit, offset int, serverRef, status, runID, toolCallID string) ([]domain.CallLog, int64, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -345,6 +437,14 @@ func (s *Store) ListCallLogs(limit, offset int, serverRef, status string) ([]dom
 	if strings.TrimSpace(status) != "" {
 		where = append(where, "status = ?")
 		args = append(args, strings.TrimSpace(status))
+	}
+	if strings.TrimSpace(runID) != "" {
+		where = append(where, "run_id = ?")
+		args = append(args, strings.TrimSpace(runID))
+	}
+	if strings.TrimSpace(toolCallID) != "" {
+		where = append(where, "tool_call_id = ?")
+		args = append(args, strings.TrimSpace(toolCallID))
 	}
 	clause := strings.Join(where, " AND ")
 	var total int64

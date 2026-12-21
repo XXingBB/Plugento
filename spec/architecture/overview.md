@@ -87,13 +87,14 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **实时流转图**：网关通过 `/admin/api/stream` SSE 推送 `request.started` / `route.decided` / `upstream.first_token` / `request.completed` / `request.failed`，经 Plugento 后端代理透传到管理端；管理 UI 用 SVG + `animateMotion` 实时绘制客户端 → 网关 → Provider 的流转动画、最近请求解释与上下文窗口分块。
 - **边界**：MVP 不含 Anthropic `/v1/messages`、嵌入接口、语义缓存、多实例共享状态；暂不支持按 Agent 限额/路由规则（后续插件增强）。
 
-### 3.3 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0 / P1 已实现）
+### 3.3 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0 / P1 / P2 与 Redis 多实例共享状态已实现）
 
-插件从「自带本地进程的 zip 包」演进为「能力接入包」：MCP Server（远程 Streamable HTTP/SSE 或网关托管 stdio 子进程）经独立 MCP 网关（`mcp-gateway/` Go 单二进制 + SQLite）统一登记、鉴权、凭据注入与工具代理；Plugento 以 `McpGatewayClient` 端口（`HttpMcpGatewayClient`）调用网关数据面，`GatewayMcpToolProvider` 把网关工具按 `{pluginId}__{toolName}` 包装为 `ToolProvider`，保留 `StdioMcpHost` 兼容本地插件。管理端在「能力接入」分组与「路由网关」同级提供「MCP 网关」菜单（能力 `mcp-gateway`，经 `/api/v1/admin/mcp-gateway/**` 代理）。
+插件从「自带本地进程的 zip 包」演进为「能力接入包」：MCP Server（远程 Streamable HTTP/SSE 或网关托管 stdio 子进程）经独立 MCP 网关（`mcp-gateway/` Go 单二进制 + SQLite，可选 Redis 共享状态支持多实例）统一登记、鉴权、凭据注入与工具代理；Plugento 以 `McpGatewayClient` 端口（`HttpMcpGatewayClient`）调用网关数据面，`GatewayMcpToolProvider` 把网关工具按 `{pluginId}__{toolName}` 包装为 `ToolProvider`，保留 `StdioMcpHost` 兼容本地插件。管理端在「能力接入」分组与「路由网关」同级提供「MCP 网关」菜单（能力 `mcp-gateway`，经 `/api/v1/admin/mcp-gateway/**` 代理）。
 
 - **P0（2026-12-21 已实现）**：`mcp-gateway/` 服务（`/v1/mcp/tools/list`、`/v1/mcp/tools/call`、`/admin/api/*`；支持远程 Streamable HTTP 与网关托管 stdio 子进程；上游凭据 AES-256-GCM 加密；`mcp_servers`/`mcp_call_logs` 两张 SQLite 表；产物上传回调已实现）；Plugento 侧 `McpGatewayConfiguration`/`McpGatewayAdminProxyController`（能力 `mcp-gateway`）与管理端「MCP 网关」基础管理页；CI 新增 `mcp-gateway` Go job。
 - **P1（2026-12-21 已实现）**：清单 `mcp` 字段校验（`transport=gateway`、`serverRef`、`tools` 白名单、`timeoutSeconds`，与 `runtime` 互斥，禁止 `config[].type=secret`）与 `skills[].tools`；`GatewayMcpToolProvider`（工具缓存、白名单过滤、透传 `workspaceId/sessionId/runId/toolCallId`）与 `HttpMcpGatewayClient`；安装/回滚时经网关校验 `serverRef` 与白名单工具；管理端插件卡片「接入方式」标签与「卸载」入口（`ExtensionView.removable`）；卸载接口 `DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`，删除安装记录/配置/版本归档并注销工具，不删除网关中的 MCP Server）；内部产物回调 `POST /api/v1/internal/mcp-gateway/artifacts` 写入 `gateway-<runId>/` 暂存区，`ArtifactCollector` 登记后清理。
-- **待实现**：P2 SSE 流转图、按 workspace 凭据隔离、限流/熔断与健康探测、从网关目录选择 server 生成清单等；Agent 级工具范围 `plugin_keys_json` 已先行实现。
+- **P2（2026-12-21 已实现）**：网关 `/admin/api/stream` SSE 实时事件（`call.started` / `call.completed` / `call.failed`，80 条环形缓冲 + 15s 心跳）经 Plugento 代理逐块透传，管理端「MCP 网关」页顶部「实时流转」SVG 展示轨迹；每 Server 限流（429）、连续失败熔断（503 + 半开探测）、后台健康探测；调用日志支持 `runId`/`toolCallId` 过滤；`POST /api/v1/extensions/gateway` 与插件页「从 MCP 网关接入」按网关目录生成插件清单；文档与网关版模板 `plugins/_gateway-template/`；按 workspace 凭据覆盖（`mcp_server_workspace_credentials` + `/admin/api/servers/{ref}/credentials` + 管理端「工作区凭据」弹窗）；OAuth/OBO 上游令牌换取（`mcp_server_oauth` + `/admin/api/servers/{ref}/oauth` + 管理端「OAuth/OBO」弹窗，支持 client_credentials / token_exchange / obo）；调用日志「追踪」跳转 Plugento 运行记录详情。Agent 级工具范围 `plugin_keys_json` 已先行实现。
+- **多实例共享状态（2026-12-21 已实现，[ADR-0021](../adr/ADR-0021-mcp-gateway-redis-shared-state.md)）**：配置 `PLUGENTO_MCP_GATEWAY_REDIS_URL` 后，Server 配置/workspace 凭据/OAuth 配置/调用日志存 Redis（`store.RedisStore`），实时事件经 Redis Pub/Sub 广播、管理端变更经 `control` 频道让各实例失效缓存客户端，限流/熔断/活跃调用数/OAuth 令牌缓存共享；留空时仍为单实例本地 SQLite + 进程内状态。
 
 目标规范见 [extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)），设计图见 [diagrams/mcp-gateway-architecture.svg](diagrams/mcp-gateway-architecture.svg) 与 [diagrams/mcp-gateway-call-flow.svg](diagrams/mcp-gateway-call-flow.svg)。
 
@@ -154,6 +155,9 @@ pnpm workspace（`frontend/`）：
 [Gateway UI + /v1 + /admin/api] ──► [plugento-gateway :9000]（独立 Go 服务，可选）
                                       ├── SQLite gateway.db（Provider/Key/路由/请求日志）
                                       └── 上游 LLM Provider（OpenAI 兼容 / Responses，多 Key 轮询回退）
+[backend /v1/mcp + /admin/api] ──► [plugento-mcp-gateway :9100]（独立 Go 服务，可选，可多实例）
+                                      ├── SQLite mcp-gateway.db（单实例）或 Redis（多实例共享配置/日志/事件/限流/熔断/令牌缓存）
+                                      └── 上游 MCP Server（Streamable HTTP/SSE）或本机托管 stdio 子进程
 [OTLP gRPC Client] ──4317──► backend
 [backend] ──► MySQL（业务库 + trace 表，业务连接池 + Trace 独立连接池）
           ──► Redis/Valkey（Trace Streams 消费组）
@@ -174,6 +178,7 @@ pnpm workspace（`frontend/`）：
 - JWT `jti` 唯一性：[ADR-0007](../adr/ADR-0007-jwt-jti.md)
 - 模型配置上下文窗口与路由插件化：[ADR-0014](../adr/ADR-0014-model-config-context-window-and-routing-plugin.md)
 - 模型路由网关 MVP（Go + SQLite + 流转图）：[ADR-0015](../adr/ADR-0015-model-routing-gateway-mvp.md)
+- MCP 网关多实例 Redis 共享状态：[ADR-0021](../adr/ADR-0021-mcp-gateway-redis-shared-state.md)
 - 服务端不透明会话 + HttpOnly Cookie 认证（取代 JWT localStorage）：[ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md)
 - 扩展配置环境变量注入：[ADR-0008](../adr/ADR-0008-extension-config-env-injection.md)
 - Spec 元仓库：[ADR-0009](../adr/ADR-0009-spec-meta-repo.md)

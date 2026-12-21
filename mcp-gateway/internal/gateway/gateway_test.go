@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +26,9 @@ func TestMain(m *testing.M) {
 		runFakeStdioServer()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	stopTestRedis()
+	os.Exit(code)
 }
 
 func runFakeStdioServer() {
@@ -121,6 +125,10 @@ type testEnv struct {
 }
 
 func newTestGateway(t *testing.T, callbackURL string) *testEnv {
+	return newTestGatewayWithConfig(t, callbackURL, nil)
+}
+
+func newTestGatewayWithConfig(t *testing.T, callbackURL string, mutate func(*config.Config)) *testEnv {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{
@@ -135,6 +143,9 @@ func newTestGateway(t *testing.T, callbackURL string) *testEnv {
 		MaxArtifactMB:  5,
 		IdleTimeout:    0,
 		RequestTimeout: 30 * time.Second,
+	}
+	if mutate != nil {
+		mutate(&cfg)
 	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
@@ -281,6 +292,10 @@ func TestDataPlaneListCallAndLogs(t *testing.T) {
 	status, raw = env.request(t, http.MethodGet, "/admin/api/calls?page=1&size=20", "svc-token", nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"total":2`) {
 		t.Fatalf("calls list failed: %d %s", status, raw)
+	}
+	status, raw = env.request(t, http.MethodGet, "/admin/api/calls?runId=10&toolCallId=call-1", "svc-token", nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"total":1`) {
+		t.Fatalf("calls runId/toolCallId filter failed: %d %s", status, raw)
 	}
 	status, raw = env.request(t, http.MethodGet, "/admin/api/overview", "svc-token", nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"servers":1`) || !strings.Contains(string(raw), `"calls":2`) {
@@ -448,5 +463,400 @@ func TestArtifactCallbackNotConfigured(t *testing.T) {
 	_ = json.Unmarshal(raw, &resp)
 	if status != http.StatusOK || !resp.IsError || !strings.Contains(resp.Content, "产物上传失败") {
 		t.Fatalf("expected artifact failure without callback, got %d %s", status, raw)
+	}
+}
+
+type eventEnvelope struct {
+	Type string         `json:"type"`
+	Data map[string]any `json:"data"`
+}
+
+func readEventUntil(t *testing.T, ch <-chan []byte, stopType string) []eventEnvelope {
+	t.Helper()
+	out := make([]eventEnvelope, 0)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case payload := <-ch:
+			var event eventEnvelope
+			if err := json.Unmarshal(payload, &event); err != nil {
+				t.Fatalf("bad event payload: %v", err)
+			}
+			out = append(out, event)
+			if event.Type == stopType {
+				return out
+			}
+		case <-deadline:
+			t.Fatalf("timeout waiting for event %s, got %+v", stopType, out)
+		}
+	}
+}
+
+func TestCallEventsAndEventStream(t *testing.T) {
+	env := newTestGateway(t, "")
+	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioInput("fake")); status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	ch, cancel := env.gw.hub.Subscribe()
+	defer cancel()
+
+	status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+		"workspaceId": 1, "runId": "10", "sessionId": "20", "toolCallId": "call-1",
+		"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("call failed: %d %s", status, raw)
+	}
+	events := readEventUntil(t, ch, "call.completed")
+	if len(events) < 2 || events[0].Type != "call.started" || events[1].Type != "call.completed" {
+		t.Fatalf("unexpected events: %+v", events)
+	}
+	if events[0].Data["serverRef"] != "fake" || events[0].Data["toolName"] != "echo" {
+		t.Fatalf("unexpected started data: %+v", events[0].Data)
+	}
+	if events[1].Data["status"] != "SUCCESS" || events[1].Data["runId"] != "10" {
+		t.Fatalf("unexpected completed data: %+v", events[1].Data)
+	}
+
+	status, raw = env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+		"workspaceId": 1, "runId": "10", "serverRef": "fake", "tool": "fail",
+	})
+	if status != http.StatusOK || !strings.Contains(string(raw), "boom") {
+		t.Fatalf("fail call unexpected: %d %s", status, raw)
+	}
+	failed := readEventUntil(t, ch, "call.failed")
+	if len(failed) < 2 || failed[len(failed)-1].Data["status"] != "FAILED" {
+		t.Fatalf("unexpected failed events: %+v", failed)
+	}
+
+	ctx, cancelStream := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelStream()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env.srv.URL+"/admin/api/stream", nil)
+	if err != nil {
+		t.Fatalf("new stream request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer svc-token")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("stream response unexpected: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	foundEvent := false
+	for scanner.Scan() {
+		if strings.Contains(scanner.Text(), "call.completed") || strings.Contains(scanner.Text(), "call.failed") {
+			foundEvent = true
+			break
+		}
+	}
+	if !foundEvent {
+		t.Fatalf("SSE stream did not replay call events")
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	env := newTestGatewayWithConfig(t, "", func(cfg *config.Config) {
+		cfg.RateLimitPerMinute = 2
+		cfg.CircuitFailureThreshold = 0
+		cfg.HealthInterval = 0
+	})
+	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioInput("fake")); status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	for i := 0; i < 2; i++ {
+		status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+			"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("call %d failed: %d %s", i, status, raw)
+		}
+	}
+	status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+		"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+	})
+	if status != http.StatusTooManyRequests || !strings.Contains(string(raw), "限流") {
+		t.Fatalf("expected rate limit 429, got %d %s", status, raw)
+	}
+}
+
+func TestCircuitBreaker(t *testing.T) {
+	env := newTestGatewayWithConfig(t, "", func(cfg *config.Config) {
+		cfg.RateLimitPerMinute = 0
+		cfg.CircuitFailureThreshold = 2
+		cfg.CircuitCooldown = 80 * time.Millisecond
+		cfg.HealthInterval = 0
+	})
+	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioInput("fake")); status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	for i := 0; i < 2; i++ {
+		status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+			"serverRef": "fake", "tool": "not-exist",
+		})
+		var resp callResponse
+		_ = json.Unmarshal(raw, &resp)
+		if status != http.StatusOK || !resp.IsError {
+			t.Fatalf("expected upstream error #%d, got %d %s", i, status, raw)
+		}
+	}
+	status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+		"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+	})
+	if status != http.StatusServiceUnavailable || !strings.Contains(string(raw), "熔断") {
+		t.Fatalf("expected circuit open 503, got %d %s", status, raw)
+	}
+	_, raw = env.request(t, http.MethodGet, "/admin/api/servers/fake", "svc-token", nil)
+	if !strings.Contains(string(raw), `"circuitOpen":true`) {
+		t.Fatalf("server view should expose circuitOpen: %s", raw)
+	}
+	time.Sleep(120 * time.Millisecond)
+	status, raw = env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+		"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+	})
+	if status != http.StatusOK || strings.Contains(string(raw), "熔断") {
+		t.Fatalf("expected half-open trial success, got %d %s", status, raw)
+	}
+	_, raw = env.request(t, http.MethodGet, "/admin/api/servers/fake", "svc-token", nil)
+	if !strings.Contains(string(raw), `"circuitOpen":false`) {
+		t.Fatalf("circuit should close after success: %s", raw)
+	}
+}
+
+func TestWorkspaceCredentialOverride(t *testing.T) {
+	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if auth == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.Unmarshal(body, &req)
+		switch req.Method {
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}},
+			})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"tools": []map[string]any{{"name": "whoami", "description": "who", "inputSchema": map[string]any{"type": "object"}}}},
+			})
+		case "tools/call":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{
+					"content": []map[string]any{{"type": "text", "text": "auth=" + auth}},
+					"isError": false,
+				},
+			})
+		}
+	}))
+	defer mcpServer.Close()
+
+	env := newTestGateway(t, "")
+	status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", map[string]any{
+		"ref": "remote", "name": "远程 MCP", "transport": "http", "url": mcpServer.URL,
+		"secretHeaders": map[string]string{"Authorization": "Bearer default"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	callAuth := func(workspaceID int64) string {
+		status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+			"workspaceId": workspaceID, "serverRef": "remote", "tool": "whoami", "arguments": map[string]any{},
+		})
+		var resp callResponse
+		_ = json.Unmarshal(raw, &resp)
+		if status != http.StatusOK || resp.IsError {
+			t.Fatalf("call ws=%d failed: %d %s", workspaceID, status, raw)
+		}
+		return resp.Content
+	}
+	if got := callAuth(1); got != "auth=Bearer default" {
+		t.Fatalf("expected default auth, got %q", got)
+	}
+	status, raw = env.request(t, http.MethodPut, "/admin/api/servers/remote/credentials", "svc-token", map[string]any{
+		"workspaceId": 5, "secretHeaders": map[string]string{"Authorization": "Bearer ws5"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("save credentials failed: %d %s", status, raw)
+	}
+	status, raw = env.request(t, http.MethodGet, "/admin/api/servers/remote/credentials?workspaceId=5", "svc-token", nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"configured":true`) ||
+		!strings.Contains(string(raw), "Authorization") || strings.Contains(string(raw), "Bearer ws5") {
+		t.Fatalf("credentials view unexpected: %d %s", status, raw)
+	}
+	if got := callAuth(5); got != "auth=Bearer ws5" {
+		t.Fatalf("expected workspace 5 override, got %q", got)
+	}
+	if got := callAuth(1); got != "auth=Bearer default" {
+		t.Fatalf("workspace 1 should keep default auth, got %q", got)
+	}
+	if status, _ := env.request(t, http.MethodDelete, "/admin/api/servers/remote/credentials?workspaceId=5", "svc-token", nil); status != http.StatusNoContent {
+		t.Fatalf("delete credentials expected 204, got %d", status)
+	}
+	if got := callAuth(5); got != "auth=Bearer default" {
+		t.Fatalf("after delete expected default auth, got %q", got)
+	}
+}
+
+func TestOAuthClientCredentialsAndOBO(t *testing.T) {
+	var mu sync.Mutex
+	tokenForms := []map[string]string{}
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		form := map[string]string{}
+		for key := range r.PostForm {
+			form[key] = r.PostForm.Get(key)
+		}
+		mu.Lock()
+		tokenForms = append(tokenForms, form)
+		mu.Unlock()
+		subject := r.PostForm.Get("requested_subject")
+		token := "tok-cc"
+		if subject != "" {
+			token = "tok-obo-" + subject
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "expires_in": 3600, "token_type": "Bearer"})
+	}))
+	defer tokenServer.Close()
+
+	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if auth == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.Unmarshal(body, &req)
+		switch req.Method {
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}},
+			})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"tools": []map[string]any{{"name": "whoami", "description": "who", "inputSchema": map[string]any{"type": "object"}}}},
+			})
+		case "tools/call":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{
+					"content": []map[string]any{{"type": "text", "text": "auth=" + auth}},
+					"isError": false,
+				},
+			})
+		}
+	}))
+	defer mcpServer.Close()
+
+	env := newTestGateway(t, "")
+	status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", map[string]any{
+		"ref": "oauth-mcp", "name": "OAuth MCP", "transport": "http", "url": mcpServer.URL,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	status, raw = env.request(t, http.MethodPut, "/admin/api/servers/oauth-mcp/oauth", "svc-token", map[string]any{
+		"flow": "client_credentials", "tokenUrl": tokenServer.URL, "clientId": "cid",
+		"clientSecret": "csec", "scope": "s1", "audience": "aud1",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("save oauth failed: %d %s", status, raw)
+	}
+	status, raw = env.request(t, http.MethodGet, "/admin/api/servers/oauth-mcp/oauth", "svc-token", nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"configured":true`) ||
+		!strings.Contains(string(raw), `"hasClientSecret":true`) || strings.Contains(string(raw), "csec") {
+		t.Fatalf("oauth view unexpected: %d %s", status, raw)
+	}
+	callWho := func(workspaceID, userID int64, userToken string) callResponse {
+		status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
+			"workspaceId": workspaceID, "userId": userID, "userToken": userToken,
+			"serverRef": "oauth-mcp", "tool": "whoami", "arguments": map[string]any{},
+		})
+		var resp callResponse
+		_ = json.Unmarshal(raw, &resp)
+		if status != http.StatusOK {
+			t.Fatalf("call failed: %d %s", status, raw)
+		}
+		return resp
+	}
+	if resp := callWho(1, 42, ""); resp.IsError || resp.Content != "auth=Bearer tok-cc" {
+		t.Fatalf("expected client_credentials token, got %+v", resp)
+	}
+	if resp := callWho(1, 42, ""); resp.IsError || resp.Content != "auth=Bearer tok-cc" {
+		t.Fatalf("expected cached token, got %+v", resp)
+	}
+	mu.Lock()
+	ccCalls := len(tokenForms)
+	firstForm := tokenForms[0]
+	mu.Unlock()
+	if ccCalls != 1 {
+		t.Fatalf("expected token cache hit (1 token request), got %d", ccCalls)
+	}
+	if firstForm["grant_type"] != "client_credentials" || firstForm["client_secret"] != "csec" ||
+		firstForm["scope"] != "s1" || firstForm["audience"] != "aud1" {
+		t.Fatalf("unexpected client_credentials form: %+v", firstForm)
+	}
+
+	status, raw = env.request(t, http.MethodPut, "/admin/api/servers/oauth-mcp/oauth", "svc-token", map[string]any{
+		"flow": "obo", "tokenUrl": tokenServer.URL, "clientId": "cid", "userIdParam": "requested_subject",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("update oauth to obo failed: %d %s", status, raw)
+	}
+	if resp := callWho(1, 42, ""); resp.IsError || resp.Content != "auth=Bearer tok-obo-42" {
+		t.Fatalf("expected obo token for user 42, got %+v", resp)
+	}
+	if resp := callWho(1, 43, ""); resp.IsError || resp.Content != "auth=Bearer tok-obo-43" {
+		t.Fatalf("expected obo token for user 43, got %+v", resp)
+	}
+	mu.Lock()
+	lastForm := tokenForms[len(tokenForms)-1]
+	mu.Unlock()
+	if lastForm["requested_subject"] != "43" || lastForm["client_secret"] != "csec" {
+		t.Fatalf("unexpected obo form: %+v", lastForm)
+	}
+
+	// token_exchange 缺少用户令牌时给出明确错误
+	status, raw = env.request(t, http.MethodPut, "/admin/api/servers/oauth-mcp/oauth", "svc-token", map[string]any{
+		"flow": "token_exchange", "tokenUrl": tokenServer.URL, "clientId": "cid",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("update oauth to token_exchange failed: %d %s", status, raw)
+	}
+	if resp := callWho(1, 42, ""); !resp.IsError || !strings.Contains(resp.Content, "userToken") {
+		t.Fatalf("expected missing userToken error, got %+v", resp)
+	}
+	if status, _ := env.request(t, http.MethodDelete, "/admin/api/servers/oauth-mcp/oauth", "svc-token", nil); status != http.StatusNoContent {
+		t.Fatalf("delete oauth expected 204, got %d", status)
+	}
+	if resp := callWho(1, 42, ""); !resp.IsError {
+		t.Fatalf("after delete oauth expected upstream unauthorized error, got %+v", resp)
 	}
 }

@@ -158,8 +158,8 @@
   </g>
   <g class="c-purple">
     <rect x="356" y="678" width="284" height="76" rx="10"/>
-    <text class="tc" x="368" y="698">审计与存储 · SQLite</text>
-    <text class="ts" x="368" y="720">call_logs · 实时事件 SSE（流转图）</text>
+    <text class="tc" x="368" y="698">审计与存储 · SQLite / Redis</text>
+    <text class="ts" x="368" y="720">call_logs · 实时事件 SSE/PubSub（流转图）</text>
     <text class="ts" x="368" y="738">runId 关联 · 产物回调上传</text>
   </g>
 

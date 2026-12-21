@@ -19,6 +19,7 @@ import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
+import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.trace.TraceIds;
 import java.time.Duration;
@@ -46,6 +47,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final SlotRegistry slotRegistry;
     private final TraceRecorder traceRecorder;
     private final AgentProfileMapper agentProfileMapper;
+    private final SessionMapper sessionMapper;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -54,7 +56,8 @@ public class ToolGatewayImpl implements ToolGateway {
             ArtifactCollector artifactCollector,
             SlotRegistry slotRegistry,
             TraceRecorder traceRecorder,
-            AgentProfileMapper agentProfileMapper) {
+            AgentProfileMapper agentProfileMapper,
+            SessionMapper sessionMapper) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -63,6 +66,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.slotRegistry = slotRegistry;
         this.traceRecorder = traceRecorder;
         this.agentProfileMapper = agentProfileMapper;
+        this.sessionMapper = sessionMapper;
     }
 
     @Override
@@ -160,7 +164,7 @@ public class ToolGatewayImpl implements ToolGateway {
         try {
             ToolProvider provider = resolved.registration().provider();
             ToolResult raw = provider.invoke(call.name(), call.argumentsJson(),
-                    new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id()));
+                    new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id(), userId(run), null));
             List<ArtifactRef> artifacts = raw.artifacts();
             if (!raw.error() && !artifacts.isEmpty()) {
                 artifacts = artifactCollector.collect(workspaceId, run.sessionId, runId, artifacts);
@@ -180,6 +184,17 @@ public class ToolGatewayImpl implements ToolGateway {
                 "toolName", call.name(),
                 "error", result.error()));
         return result;
+    }
+
+    private Long userId(RunRow run) {
+        if (run.sessionId == null) {
+            return null;
+        }
+        try {
+            return sessionMapper.findUserIdById(run.sessionId);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private void emitToolSpan(long workspaceId, long runId, Long sessionId, String traceId,

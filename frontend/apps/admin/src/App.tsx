@@ -96,6 +96,23 @@ type ExtensionView = {
   removable?: boolean;
 };
 
+type GatewayServerOption = {
+  ref: string;
+  name: string;
+  transport: string;
+  enabled: boolean;
+  tools: { name: string; description?: string }[];
+};
+
+type GatewayPluginForm = {
+  id: string;
+  name: string;
+  description?: string;
+  serverRef: string;
+  tools?: string[];
+  trustLevel?: string;
+};
+
 type SlotView = {
   slot: string;
   label: string;
@@ -1124,6 +1141,11 @@ export default function App() {
   const [reloadKey, setReloadKey] = useState(0);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
+  const [gatewayPluginOpen, setGatewayPluginOpen] = useState(false);
+  const [gatewayPluginServers, setGatewayPluginServers] = useState<GatewayServerOption[] | null>(null);
+  const [gatewayPluginSaving, setGatewayPluginSaving] = useState(false);
+  const [gatewayPluginServerRef, setGatewayPluginServerRef] = useState('');
+  const [gatewayPluginForm] = Form.useForm<GatewayPluginForm>();
   const [agents, setAgents] = useState<AgentProfileView[]>([]);
   const [agentTemplates, setAgentTemplates] = useState<AgentTemplate[]>([]);
   const [agentSkills, setAgentSkills] = useState<SkillAdminView[]>([]);
@@ -1399,6 +1421,53 @@ export default function App() {
       reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : '安装失败');
+    }
+  }
+
+  async function openGatewayPluginModal() {
+    if (!token) return;
+    gatewayPluginForm.resetFields();
+    gatewayPluginForm.setFieldsValue({ trustLevel: 'community', tools: [] });
+    setGatewayPluginServerRef('');
+    setGatewayPluginServers(null);
+    setGatewayPluginOpen(true);
+    try {
+      const data = await apiRequest<{ items: GatewayServerOption[] }>('/api/v1/admin/mcp-gateway/servers', token);
+      setGatewayPluginServers(data.items);
+    } catch (e) {
+      setGatewayPluginServers([]);
+      message.error(e instanceof Error ? e.message : '加载 MCP Server 列表失败');
+    }
+  }
+
+  async function submitGatewayPlugin() {
+    if (!token) return;
+    let values: GatewayPluginForm;
+    try {
+      values = await gatewayPluginForm.validateFields();
+    } catch {
+      return;
+    }
+    setGatewayPluginSaving(true);
+    try {
+      await apiRequest('/api/v1/extensions/gateway', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          id: values.id.trim(),
+          name: values.name.trim(),
+          description: (values.description ?? '').trim(),
+          serverRef: values.serverRef,
+          tools: values.tools ?? [],
+          trustLevel: values.trustLevel ?? 'community',
+        }),
+      });
+      message.success('已从 MCP 网关接入插件');
+      setGatewayPluginOpen(false);
+      reload();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '接入失败');
+    } finally {
+      setGatewayPluginSaving(false);
     }
   }
 
@@ -2195,6 +2264,8 @@ export default function App() {
   const skillName = (key: string) =>
     agentSkills.find((skill) => skill.key === key)?.name ?? key;
   const waterfall = runTrace ? computeWaterfall(runTrace.run, runTrace.steps) : null;
+  const gatewayPluginChosenServer =
+    gatewayPluginServers?.find((server) => server.ref === gatewayPluginServerRef) ?? null;
 
   return (
     <Layout className="plugento-admin-shell">
@@ -2266,16 +2337,23 @@ export default function App() {
               }
               hint="给 Agent 增加能力的工具包，启用后可在「Agent 市场」的技能组合中使用"
               extra={
-                <Upload
-                  accept=".zip"
-                  showUploadList={false}
-                  beforeUpload={(file) => {
-                    void installExtension(file);
-                    return false;
-                  }}
-                >
-                  <Button icon={<UploadOutlined />}>上传插件包 zip</Button>
-                </Upload>
+                <Space>
+                  {mcpGatewayEnabled && (
+                    <Button icon={<ApiOutlined />} onClick={() => void openGatewayPluginModal()}>
+                      从 MCP 网关接入
+                    </Button>
+                  )}
+                  <Upload
+                    accept=".zip"
+                    showUploadList={false}
+                    beforeUpload={(file) => {
+                      void installExtension(file);
+                      return false;
+                    }}
+                  >
+                    <Button icon={<UploadOutlined />}>上传插件包 zip</Button>
+                  </Upload>
+                </Space>
               }
             />
             {pluginExtensions === null ? (
@@ -2461,7 +2539,19 @@ export default function App() {
           </GatewayClientProvider>
         )}
 
-        {tab === 'mcp-gateway' && <McpGatewayPanel token={token} reloadKey={reloadKey} />}
+        {tab === 'mcp-gateway' && (
+          <McpGatewayPanel
+            token={token}
+            reloadKey={reloadKey}
+            onOpenRun={(runId) => {
+              const id = Number(runId);
+              if (Number.isFinite(id) && id > 0) {
+                setTab('runs');
+                void openRunDetailById(id);
+              }
+            }}
+          />
+        )}
 
         {tab === 'models' && (
           <ListPanel
@@ -3220,6 +3310,104 @@ export default function App() {
           />
           <ProFormSwitch name="enabled" label="启用" />
         </ModalForm>
+
+        <Modal
+          open={gatewayPluginOpen}
+          title="从 MCP 网关接入插件"
+          width={560}
+          okText="接入"
+          cancelText="取消"
+          confirmLoading={gatewayPluginSaving}
+          onOk={() => void submitGatewayPlugin()}
+          onCancel={() => {
+            if (!gatewayPluginSaving) setGatewayPluginOpen(false);
+          }}
+          destroyOnHidden
+        >
+          <Form<GatewayPluginForm>
+            form={gatewayPluginForm}
+            layout="vertical"
+            onValuesChange={(changed) => {
+              if ('serverRef' in changed) {
+                const ref = changed.serverRef ?? '';
+                setGatewayPluginServerRef(ref);
+                const server = gatewayPluginServers?.find((item) => item.ref === ref);
+                if (server && !gatewayPluginForm.getFieldValue('name')) {
+                  gatewayPluginForm.setFieldValue('name', server.name);
+                }
+              }
+            }}
+          >
+            <Form.Item
+              name="serverRef"
+              label="MCP Server"
+              rules={[{ required: true, message: '请选择已在网关登记的 MCP Server' }]}
+              extra="先到「MCP 网关」页登记并刷新工具清单；此处仅生成插件接入清单，不复制凭据"
+            >
+              <Select
+                loading={gatewayPluginServers === null}
+                placeholder="选择网关中的 MCP Server"
+                options={(gatewayPluginServers ?? []).map((server) => ({
+                  value: server.ref,
+                  label: `${server.name}（${server.ref}）${server.enabled ? '' : '（已停用）'}`,
+                  disabled: !server.enabled,
+                }))}
+              />
+            </Form.Item>
+            <Flex gap={16} wrap>
+              <Form.Item
+                name="id"
+                label="插件 ID"
+                style={{ flex: 1, minWidth: 180 }}
+                rules={[
+                  { required: true, message: '请输入插件 ID' },
+                  { pattern: /^[a-z0-9][a-z0-9-]*$/, message: '仅支持小写字母、数字和连字符' },
+                ]}
+              >
+                <Input placeholder="例如 excel-gateway" />
+              </Form.Item>
+              <Form.Item
+                name="name"
+                label="名称"
+                style={{ flex: 1, minWidth: 180 }}
+                rules={[{ required: true, message: '请输入插件名称' }]}
+              >
+                <Input placeholder="例如 Excel 表格（网关）" />
+              </Form.Item>
+            </Flex>
+            <Form.Item
+              name="tools"
+              label="开放工具"
+              extra={
+                gatewayPluginChosenServer && gatewayPluginChosenServer.tools.length === 0
+                  ? '该 Server 尚未缓存工具清单，请先到「MCP 网关」页点击「刷新工具」'
+                  : '不选表示开放该 MCP Server 的全部工具；选择后仅暴露所选工具'
+              }
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                optionFilterProp="label"
+                placeholder="选择允许 Agent 调用的工具（可选）"
+                options={(gatewayPluginChosenServer?.tools ?? []).map((tool) => ({
+                  value: tool.name,
+                  label: tool.name,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="trustLevel" label="可信等级">
+              <Select
+                options={[
+                  { value: 'community', label: '社区（所有工具调用都需要确认）' },
+                  { value: 'verified', label: '已验证（只读工具自动执行，写操作需确认）' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="description" label="简介">
+              <Input.TextArea rows={2} placeholder="一句话说明这个插件给 Agent 增加什么能力（可选）" />
+            </Form.Item>
+          </Form>
+        </Modal>
 
         <AgentWizardDrawer
           key={editingAgent?.id ?? 'new-agent'}

@@ -34,7 +34,12 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
 
     @Override
     public List<McpToolDefinition> listTools(String serverRef) {
-        JsonNode root = post("/v1/mcp/tools/list", Map.of("workspaceId", 0, "serverRef", serverRef));
+        return listTools(serverRef, 0);
+    }
+
+    @Override
+    public List<McpToolDefinition> listTools(String serverRef, long workspaceId) {
+        JsonNode root = post("/v1/mcp/tools/list", Map.of("workspaceId", workspaceId, "serverRef", serverRef));
         List<McpToolDefinition> out = new ArrayList<>();
         for (JsonNode node : root.path("tools")) {
             String name = node.path("name").asText("");
@@ -61,6 +66,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
         body.put("toolCallId", request.toolCallId());
         body.put("serverRef", request.serverRef());
         body.put("tool", request.tool());
+        body.put("userId", request.userId() == null ? 0 : request.userId());
+        body.put("userToken", request.userToken() == null ? "" : request.userToken());
         try {
             body.put("arguments", Json.mapper().readTree(request.argumentsJson()));
         } catch (RuntimeException e) {

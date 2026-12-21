@@ -17,9 +17,10 @@ import (
 
 // HTTPClient 通过 Streamable HTTP（JSON 或 SSE 响应）连接远程 MCP Server。
 type HTTPClient struct {
-	url     string
-	headers map[string]string
-	client  *http.Client
+	url            string
+	headers        map[string]string
+	client         *http.Client
+	headerProvider func(ctx context.Context) (map[string]string, error)
 
 	mu              sync.Mutex
 	sessionID       string
@@ -31,6 +32,12 @@ type HTTPClient struct {
 }
 
 func NewHTTPClient(url string, headers map[string]string, client *http.Client) *HTTPClient {
+	return NewHTTPClientWithProvider(url, headers, client, nil)
+}
+
+// NewHTTPClientWithProvider 支持按请求上下文动态注入请求头（如 OAuth/OBO Bearer Token），动态头覆盖静态头。
+func NewHTTPClientWithProvider(url string, headers map[string]string, client *http.Client,
+	provider func(ctx context.Context) (map[string]string, error)) *HTTPClient {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -38,7 +45,7 @@ func NewHTTPClient(url string, headers map[string]string, client *http.Client) *
 	for key, value := range headers {
 		copied[key] = value
 	}
-	return &HTTPClient{url: url, headers: copied, client: client}
+	return &HTTPClient{url: url, headers: copied, client: client, headerProvider: provider}
 }
 
 func (c *HTTPClient) Closed() bool { return c.closed.Load() }
@@ -284,6 +291,15 @@ func (c *HTTPClient) post(ctx context.Context, body []byte, notification bool) (
 	}
 	for key, value := range c.headers {
 		req.Header.Set(key, value)
+	}
+	if c.headerProvider != nil {
+		dynamic, err := c.headerProvider(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range dynamic {
+			req.Header.Set(key, value)
+		}
 	}
 	_ = notification
 	return c.client.Do(req)

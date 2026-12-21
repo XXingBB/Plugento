@@ -24,6 +24,7 @@
 | [ADR-0018](ADR-0018-slot-binding-page-scope-groups.md) | 槽位绑定页按作用域分组并移除拖拽（修订 ADR-0002 槽位交互） | Accepted | 2026-12-21 |
 | [ADR-0019](ADR-0019-plugin-page-tool-plugins-only.md) | 插件管理页只展示工具插件并卡片化 | Accepted | 2026-12-21 |
 | [ADR-0020](ADR-0020-mcp-gateway-plugin-contract.md) | MCP 网关接入下的插件契约（插件 = 能力接入包） | Accepted | 2026-12-21 |
+| [ADR-0021](ADR-0021-mcp-gateway-redis-shared-state.md) | MCP 网关多实例共享状态采用可选 Redis 模式 | Accepted | 2026-12-21 |
 
 ## 模板
 

@@ -59,6 +59,16 @@ type ServerInput struct {
 	Enabled        *bool             `json:"enabled"`
 }
 
+// OAuthConfig 是 MCP Server 的上游 OAuth/OBO 令牌配置（clientSecret 单独加密存储）。
+type OAuthConfig struct {
+	Flow        string `json:"flow"`
+	TokenURL    string `json:"tokenUrl"`
+	ClientID    string `json:"clientId"`
+	Scope       string `json:"scope"`
+	Audience    string `json:"audience"`
+	UserIDParam string `json:"userIdParam"`
+}
+
 // CallLog 记录一次工具调用的元数据（不保存完整请求/响应正文）。
 type CallLog struct {
 	ID              string    `json:"id"`

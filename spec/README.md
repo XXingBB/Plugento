@@ -23,7 +23,7 @@ spec/
 │   └── agents-and-skills.md          多 Agent、Agent 市场、技能市场与技能组合
 ├── extensions/
 │   ├── extensions-and-slots.md       插件清单、配置注入、zip 生命周期、槽位绑定、多语言 SDK
-│   └── mcp-gateway-plugin-spec.md    （Draft）MCP 网关接入下的插件规范：接入包清单、Agent 工具范围
+│   └── mcp-gateway-plugin-spec.md    MCP 网关接入下的插件规范与实现记录：接入包清单、Agent 工具范围、治理与多实例
 ├── operations/
 │   ├── audit-and-tracing.md          操作审计、运行追踪、采样、OTLP、Trace UI
 │   ├── security-and-config.md        认证授权、加密脱敏、上传校验、环境变量
@@ -46,7 +46,7 @@ spec/
 | `frontend/` | [ux.md](frontend/ux.md) | 简约白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
 | `agents/` | [agents-and-skills.md](agents/agents-and-skills.md) | AgentProfile 模型、5 个 Agent 模板、技能来源与模板、技能组合逻辑、图标上传 |
 | `extensions/` | [extensions-and-slots.md](extensions/extensions-and-slots.md) | 插件 manifest、信任等级、配置加密与注入、安装/回滚、槽位、SDK |
-| `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | （Draft）MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、托管 stdio、上传回调、Agent 级工具范围、已定与待细化项 |
+| `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、托管 stdio、上传回调、Agent 级工具范围、P0–P2 实现记录 |
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |

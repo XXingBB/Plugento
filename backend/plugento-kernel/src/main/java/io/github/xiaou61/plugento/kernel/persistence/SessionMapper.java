@@ -35,6 +35,9 @@ public interface SessionMapper {
             """)
     long countOwned(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
 
+    @Select("SELECT user_id FROM sessions WHERE id = #{id}")
+    Long findUserIdById(@Param("id") long id);
+
     @Select("""
             SELECT id, workspace_id, user_id, agent_profile_id, agent_kind, external_runtime_id, title, created_at, updated_at
             FROM sessions WHERE workspace_id = #{workspaceId} AND user_id = #{userId}

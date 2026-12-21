@@ -9,17 +9,23 @@ import (
 )
 
 type Config struct {
-	Addr           string
-	DataDir        string
-	DBPath         string
-	ArtifactsDir   string
-	SecretKey      string
-	Token          string
-	CallbackURL    string
-	CallbackToken  string
-	MaxArtifactMB  int
-	IdleTimeout    time.Duration
-	RequestTimeout time.Duration
+	Addr                    string
+	DataDir                 string
+	DBPath                  string
+	ArtifactsDir            string
+	SecretKey               string
+	Token                   string
+	CallbackURL             string
+	CallbackToken           string
+	MaxArtifactMB           int
+	IdleTimeout             time.Duration
+	RequestTimeout          time.Duration
+	RateLimitPerMinute      int
+	CircuitFailureThreshold int
+	CircuitCooldown         time.Duration
+	HealthInterval          time.Duration
+	RedisURL                string
+	RedisPrefix             string
 }
 
 func Load() Config {
@@ -48,23 +54,40 @@ func Load() Config {
 	if requestTimeoutSeconds <= 0 {
 		requestTimeoutSeconds = 120
 	}
+	rateLimit := intEnv("PLUGENTO_MCP_GATEWAY_RATE_LIMIT_PER_MINUTE", 120)
+	circuitThreshold := intEnv("PLUGENTO_MCP_GATEWAY_CIRCUIT_FAILURE_THRESHOLD", 5)
+	circuitCooldownSeconds := intEnv("PLUGENTO_MCP_GATEWAY_CIRCUIT_COOLDOWN_SECONDS", 30)
+	if circuitCooldownSeconds <= 0 {
+		circuitCooldownSeconds = 30
+	}
+	redisPrefix := strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_REDIS_PREFIX"))
+	if redisPrefix == "" {
+		redisPrefix = "mgw:"
+	}
+	healthIntervalSeconds := intEnv("PLUGENTO_MCP_GATEWAY_HEALTH_INTERVAL_SECONDS", 60)
 	token := strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_TOKEN"))
 	callbackToken := strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_CALLBACK_TOKEN"))
 	if callbackToken == "" {
 		callbackToken = token
 	}
 	return Config{
-		Addr:           addr,
-		DataDir:        dataDir,
-		DBPath:         filepath.Join(dataDir, "mcp-gateway.db"),
-		ArtifactsDir:   filepath.Join(dataDir, "artifacts"),
-		SecretKey:      secret,
-		Token:          token,
-		CallbackURL:    strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_CALLBACK_URL")),
-		CallbackToken:  callbackToken,
-		MaxArtifactMB:  maxArtifactMB,
-		IdleTimeout:    time.Duration(idleSeconds) * time.Second,
-		RequestTimeout: time.Duration(requestTimeoutSeconds) * time.Second,
+		Addr:                    addr,
+		DataDir:                 dataDir,
+		DBPath:                  filepath.Join(dataDir, "mcp-gateway.db"),
+		ArtifactsDir:            filepath.Join(dataDir, "artifacts"),
+		SecretKey:               secret,
+		Token:                   token,
+		CallbackURL:             strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_CALLBACK_URL")),
+		CallbackToken:           callbackToken,
+		MaxArtifactMB:           maxArtifactMB,
+		IdleTimeout:             time.Duration(idleSeconds) * time.Second,
+		RequestTimeout:          time.Duration(requestTimeoutSeconds) * time.Second,
+		RateLimitPerMinute:      rateLimit,
+		CircuitFailureThreshold: circuitThreshold,
+		CircuitCooldown:         time.Duration(circuitCooldownSeconds) * time.Second,
+		HealthInterval:          time.Duration(healthIntervalSeconds) * time.Second,
+		RedisURL:                strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_REDIS_URL")),
+		RedisPrefix:             redisPrefix,
 	}
 }
 

@@ -106,3 +106,39 @@ if __name__ == "__main__":
 ## 6. 外部 Harness（ACP）
 
 设置 `PLUGENTO_ACP_COMMAND`（如 `goose acp`）后，后端会登记扩展 `harness-acp`（槽位 `HARNESS`），可在管理端「槽位绑定」把它设为当前 Harness，用 Agent Client Protocol v1 的外部 agent 进程替换内置薄循环。
+
+## 7. 网关接入插件（MCP 网关，插件 = 能力接入包）
+
+MCP 网关（`mcp-gateway/` Go 服务，`PLUGENTO_MCP_GATEWAY_ENABLED=true` 时启用）接入后，工具插件可以不再自带 `server.py`：插件包只放 `plugin.json` + `skills/*.md`，实际工具由网关登记的 MCP Server 提供（远程 Streamable HTTP 或网关托管 stdio 子进程）。
+
+```json
+{
+  "apiVersion": "plugento/v1",
+  "id": "excel-gateway",
+  "name": "Excel 表格（网关版）",
+  "version": "0.1.0",
+  "kind": "tool-plugin",
+  "trustLevel": "verified",
+  "mcp": {
+    "transport": "gateway",
+    "serverRef": "excel-mcp",
+    "tools": ["read_table", "diff_tables", "write_result"],
+    "timeoutSeconds": 60
+  },
+  "skills": [
+    { "key": "excel-gateway-reconcile", "name": "两表对账（网关版）", "file": "skills/excel-reconcile.md", "tools": ["read_table"] }
+  ],
+  "config": []
+}
+```
+
+- `mcp.transport` 只支持 `"gateway"`；`mcp.serverRef` 必须在网关中已登记；`mcp.tools` 为工具白名单数组或 `"*"`（缺省 `"*"`，表示不限制）；`mcp.timeoutSeconds` 默认 60。
+- `mcp` 与 `runtime` 互斥；`mcp` 仅支持 `kind=tool-plugin`；网关模式禁止 `config[].type="secret"`（上游凭据由网关加密保管，不在插件清单中声明）。
+- 安装/回滚时 Plugento 会经网关校验 `serverRef` 存在且白名单工具齐全，失败不写入安装记录；工具对外仍命名为 `{pluginId}__{toolName}`。
+- 上线方式：
+  1. 先在管理端「能力接入 → MCP 网关」登记 MCP Server（http 或 stdio）并刷新工具；
+  2. 在「插件管理」点「从 MCP 网关接入」选择 Server / 工具自动生成并安装；或上传只含 `plugin.json` + `skills/` 的 zip；
+  3. 到「Agent 市场」把该插件加入 Agent 的「可用插件」多选。
+- 模板：`plugins/_gateway-template/`（下划线开头不会被当作插件加载，可复制后修改）。
+- 网关托管 stdio 子进程使用独立工作目录与环境变量白名单；工具产物可用 `structuredContent.artifacts[{file|dataBase64,name,contentType}]` 返回，网关会调用 Plugento 内部回调 `POST /api/v1/internal/mcp-gateway/artifacts` 上传并登记为 `ARTIFACT`。
+- 配置参考：`mcp-gateway/README.md` 与 `spec/operations/security-and-config.md` §5.5（`PLUGENTO_MCP_GATEWAY_*` 环境变量、管理代理、SSE 实时事件与限流/熔断）。本地 stdio 插件继续兼容，不在本文改变范围。

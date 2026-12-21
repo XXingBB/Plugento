@@ -6,16 +6,20 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/xiaou61/plugento/mcp-gateway/internal/domain"
+	"github.com/xiaou61/plugento/mcp-gateway/internal/mcp"
 	"github.com/xiaou61/plugento/mcp-gateway/internal/store"
 )
 
 type listRequest struct {
 	WorkspaceID int64  `json:"workspaceId"`
 	ServerRef   string `json:"serverRef"`
+	UserID      int64  `json:"userId"`
+	UserToken   string `json:"userToken"`
 }
 
 type callRequest struct {
@@ -26,6 +30,8 @@ type callRequest struct {
 	ServerRef   string          `json:"serverRef"`
 	Tool        string          `json:"tool"`
 	Arguments   json.RawMessage `json:"arguments"`
+	UserID      int64           `json:"userId"`
+	UserToken   string          `json:"userToken"`
 }
 
 type artifactRef struct {
@@ -38,6 +44,7 @@ type callResponse struct {
 	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
 	Artifacts         []artifactRef   `json:"artifacts"`
 	IsError           bool            `json:"isError"`
+	Error             string          `json:"error,omitempty"`
 }
 
 func (g *Gateway) handleData(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +85,8 @@ func (g *Gateway) handleToolsList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "MCP Server 已停用："+server.Ref)
 		return
 	}
-	tools, err := g.fetchTools(r.Context(), server)
+	userCtx := mcp.WithUserContext(r.Context(), mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
+	tools, err := g.fetchTools(userCtx, server, req.WorkspaceID)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -108,38 +116,67 @@ func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	started := time.Now()
+	callID := newID()
 	baseLog := domain.CallLog{
-		WorkspaceID: req.WorkspaceID, RunID: req.RunID, SessionID: req.SessionID,
+		ID: callID, WorkspaceID: req.WorkspaceID, RunID: req.RunID, SessionID: req.SessionID,
 		ToolCallID: req.ToolCallID, ServerRef: server.Ref, ServerName: server.Name,
 		ToolName: req.Tool, RequestSummary: truncateText(string(req.Arguments), 500),
 		TS: started,
 	}
+	g.publish("call.started", map[string]any{
+		"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+		"transport": server.Transport, "toolName": req.Tool,
+		"workspaceId": req.WorkspaceID, "runId": req.RunID, "toolCallId": req.ToolCallID,
+	})
 	fail := func(status int, message string, content string) {
 		baseLog.Status = "FAILED"
 		baseLog.DurationMs = time.Since(started).Milliseconds()
 		baseLog.ErrorMessage = truncateText(message, 500)
 		baseLog.ResponseSummary = truncateText(content, 500)
 		g.recordCall(baseLog)
-		writeJSON(w, status, callResponse{Content: content, IsError: true, Artifacts: []artifactRef{}})
+		g.publish("call.failed", map[string]any{
+			"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+			"toolName": req.Tool, "status": "FAILED", "error": baseLog.ErrorMessage,
+			"durationMs": baseLog.DurationMs, "workspaceId": req.WorkspaceID, "runId": req.RunID,
+		})
+		writeJSON(w, status, callResponse{Content: content, IsError: true, Artifacts: []artifactRef{}, Error: message})
 	}
 	if !server.Enabled {
 		fail(http.StatusOK, "MCP Server 已停用："+server.Ref, "MCP Server 已停用："+server.Ref)
 		return
 	}
+	if !g.allowRate(server.ID) {
+		fail(http.StatusTooManyRequests, "触发限流：每分钟最多 "+strconv.Itoa(g.cfg.RateLimitPerMinute)+" 次",
+			"MCP Server 触发限流，请稍后重试")
+		return
+	}
+	if open, remaining, lastErr := g.circuitOpen(server.ID); open {
+		message := "MCP Server 熔断中，约 " + strconv.Itoa(int(remaining.Seconds())+1) + " 秒后重试"
+		if lastErr != "" {
+			message += "（最近错误：" + lastErr + "）"
+		}
+		fail(http.StatusServiceUnavailable, message, message)
+		return
+	}
+	g.callStarted(callID)
+	defer g.callEnded(callID)
 	timeoutCtx, cancel := context.WithTimeout(r.Context(), g.requestTimeout(server))
 	defer cancel()
-	mc, err := g.clientFor(server)
+	callCtx := mcp.WithUserContext(timeoutCtx, mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
+	mc, err := g.clientFor(server, req.WorkspaceID)
 	if err != nil {
 		fail(http.StatusOK, err.Error(), "工具执行失败："+err.Error())
 		return
 	}
 	mc.mu.Lock()
-	result, err := mc.client.CallTool(timeoutCtx, req.Tool, req.Arguments)
+	result, err := mc.client.CallTool(callCtx, req.Tool, req.Arguments)
 	mc.mu.Unlock()
 	if err != nil {
+		g.recordFailure(server.ID, err.Error())
 		fail(http.StatusOK, err.Error(), "工具执行失败："+err.Error())
 		return
 	}
+	g.recordSuccess(server.ID)
 	if result.IsError {
 		content := result.Content
 		if strings.TrimSpace(content) == "" {
@@ -150,6 +187,11 @@ func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 		baseLog.ErrorMessage = truncateText(content, 500)
 		baseLog.ResponseSummary = truncateText(content, 500)
 		g.recordCall(baseLog)
+		g.publish("call.failed", map[string]any{
+			"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+			"toolName": req.Tool, "status": "FAILED", "error": baseLog.ErrorMessage,
+			"durationMs": baseLog.DurationMs, "workspaceId": req.WorkspaceID, "runId": req.RunID,
+		})
 		writeJSON(w, http.StatusOK, callResponse{
 			Content: content, StructuredContent: result.StructuredContent, IsError: true, Artifacts: []artifactRef{},
 		})
@@ -158,7 +200,7 @@ func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 	var artifacts []artifactRef
 	structured := result.StructuredContent
 	if len(structured) > 0 {
-		refs, rewritten, err := g.uploadArtifacts(timeoutCtx, server, req, structured)
+		refs, rewritten, err := g.uploadArtifacts(callCtx, server, req, structured)
 		if err != nil {
 			fail(http.StatusOK, err.Error(), "产物上传失败："+err.Error())
 			return
@@ -180,13 +222,20 @@ func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 	baseLog.ResponseSummary = truncateText(result.Content, 500)
 	baseLog.Artifacts = artifactNames
 	g.recordCall(baseLog)
+	g.publish("call.completed", map[string]any{
+		"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+		"toolName": req.Tool, "status": "SUCCESS", "durationMs": baseLog.DurationMs,
+		"artifacts": artifactNames, "workspaceId": req.WorkspaceID, "runId": req.RunID,
+	})
 	writeJSON(w, http.StatusOK, callResponse{
 		Content: result.Content, StructuredContent: structured, Artifacts: artifacts, IsError: false,
 	})
 }
 
 func (g *Gateway) recordCall(entry domain.CallLog) {
-	entry.ID = newID()
+	if entry.ID == "" {
+		entry.ID = newID()
+	}
 	if entry.TS.IsZero() {
 		entry.TS = time.Now().UTC()
 	}

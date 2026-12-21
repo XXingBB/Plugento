@@ -3,7 +3,9 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,8 @@ func (g *Gateway) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		parts = strings.Split(rest, "/")
 	}
 	switch {
+	case rest == "stream" && r.Method == http.MethodGet:
+		g.handleEventStream(w, r)
 	case rest == "overview":
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -50,6 +54,28 @@ func (g *Gateway) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		g.adminRefreshServer(w, r, parts[1])
 	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "tools" && r.Method == http.MethodGet:
 		g.adminServerTools(w, r, parts[1])
+	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "oauth":
+		switch r.Method {
+		case http.MethodGet:
+			g.adminGetOAuth(w, r, parts[1])
+		case http.MethodPut:
+			g.adminSaveOAuth(w, r, parts[1])
+		case http.MethodDelete:
+			g.adminDeleteOAuth(w, r, parts[1])
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "credentials":
+		switch r.Method {
+		case http.MethodGet:
+			g.adminGetWorkspaceCredentials(w, r, parts[1])
+		case http.MethodPut:
+			g.adminSaveWorkspaceCredentials(w, r, parts[1])
+		case http.MethodDelete:
+			g.adminDeleteWorkspaceCredentials(w, r, parts[1])
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
 	case rest == "calls" && r.Method == http.MethodGet:
 		g.adminListCalls(w, r)
 	case len(parts) == 2 && parts[0] == "calls" && r.Method == http.MethodGet:
@@ -72,13 +98,51 @@ func (g *Gateway) adminOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	calls, _ := g.store.CountCallLogs()
-	recent, _, _ := g.store.ListCallLogs(10, 0, "", "")
+	recent, _, _ := g.store.ListCallLogs(10, 0, "", "", "", "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"servers":        len(servers),
 		"serversEnabled": enabled,
 		"calls":          calls,
+		"activeCalls":    g.activeCount(),
 		"recentCalls":    recent,
 	})
+}
+
+func (g *Gateway) handleEventStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "当前连接不支持流式响应")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	ch, cancel := g.hub.Subscribe()
+	defer cancel()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case payload, ok := <-ch:
+			if !ok {
+				return
+			}
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-ticker.C:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
 }
 
 func (g *Gateway) adminListServers(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +167,7 @@ func (g *Gateway) adminCreateServer(w http.ResponseWriter, r *http.Request) {
 	server, err := g.createServer(input)
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") || errors.Is(err, store.ErrConflict) {
 			status = http.StatusConflict
 			err = errors.New("serverRef 已存在：" + strings.TrimSpace(input.Ref))
 		}
@@ -154,11 +218,11 @@ func (g *Gateway) adminDeleteServer(w http.ResponseWriter, r *http.Request, ref 
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	g.dropClient(server.ID)
 	if err := g.store.DeleteServerByRef(ref); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	g.invalidateServer(server.ID, false)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -172,7 +236,7 @@ func (g *Gateway) adminRefreshServer(w http.ResponseWriter, r *http.Request, ref
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, err := g.fetchTools(r.Context(), server); err != nil {
+	if _, err := g.fetchTools(r.Context(), server, 0); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -203,13 +267,288 @@ func (g *Gateway) adminServerTools(w http.ResponseWriter, r *http.Request, ref s
 	})
 }
 
+type oauthConfigInput struct {
+	Flow         string  `json:"flow"`
+	TokenURL     string  `json:"tokenUrl"`
+	ClientID     string  `json:"clientId"`
+	ClientSecret *string `json:"clientSecret"`
+	Scope        string  `json:"scope"`
+	Audience     string  `json:"audience"`
+	UserIDParam  string  `json:"userIdParam"`
+}
+
+func (g *Gateway) adminGetOAuth(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	cfg, secretEnc, found, err := g.store.GetOAuth(server.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"configured":      found,
+		"flow":            cfg.Flow,
+		"tokenUrl":        cfg.TokenURL,
+		"clientId":        cfg.ClientID,
+		"scope":           cfg.Scope,
+		"audience":        cfg.Audience,
+		"userIdParam":     cfg.UserIDParam,
+		"hasClientSecret": secretEnc != "",
+	})
+}
+
+func (g *Gateway) adminSaveOAuth(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if server.Transport != domain.TransportHTTP {
+		writeError(w, http.StatusBadRequest, "OAuth/OBO 目前仅支持 HTTP 传输的 MCP Server")
+		return
+	}
+	var input oauthConfigInput
+	if err := decodeBody(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误："+err.Error())
+		return
+	}
+	flow := strings.ToLower(strings.TrimSpace(input.Flow))
+	if flow != "client_credentials" && flow != "token_exchange" && flow != "obo" {
+		writeError(w, http.StatusBadRequest, "OAuth flow 只支持 client_credentials / token_exchange / obo")
+		return
+	}
+	tokenURL := strings.TrimSpace(input.TokenURL)
+	if !strings.HasPrefix(tokenURL, "http://") && !strings.HasPrefix(tokenURL, "https://") {
+		writeError(w, http.StatusBadRequest, "tokenUrl 必须是合法的 http(s) URL")
+		return
+	}
+	clientID := strings.TrimSpace(input.ClientID)
+	if clientID == "" {
+		writeError(w, http.StatusBadRequest, "clientId 不能为空")
+		return
+	}
+	_, existingSecretEnc, _, err := g.store.GetOAuth(server.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	secretEnc := existingSecretEnc
+	if input.ClientSecret != nil && strings.TrimSpace(*input.ClientSecret) != "" {
+		secretEnc, err = g.box.Encrypt(strings.TrimSpace(*input.ClientSecret))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	cfg := domain.OAuthConfig{
+		Flow: flow, TokenURL: tokenURL, ClientID: clientID,
+		Scope: strings.TrimSpace(input.Scope), Audience: strings.TrimSpace(input.Audience),
+		UserIDParam: strings.TrimSpace(input.UserIDParam),
+	}
+	if err := g.store.UpsertOAuth(server.ID, cfg, secretEnc); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	g.invalidateServer(server.ID, true)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"configured":      true,
+		"flow":            cfg.Flow,
+		"tokenUrl":        cfg.TokenURL,
+		"clientId":        cfg.ClientID,
+		"scope":           cfg.Scope,
+		"audience":        cfg.Audience,
+		"userIdParam":     cfg.UserIDParam,
+		"hasClientSecret": secretEnc != "",
+	})
+}
+
+func (g *Gateway) adminDeleteOAuth(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := g.store.DeleteOAuth(server.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	g.invalidateServer(server.ID, true)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type workspaceCredentialsInput struct {
+	WorkspaceID   int64              `json:"workspaceId"`
+	SecretHeaders *map[string]string `json:"secretHeaders"`
+	SecretEnv     *map[string]string `json:"secretEnv"`
+}
+
+func parseWorkspaceID(r *http.Request) (int64, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("workspaceId"))
+	if raw == "" {
+		if r.Method == http.MethodPut {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("缺少 workspaceId")
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("workspaceId 不合法")
+	}
+	return value, nil
+}
+
+func (g *Gateway) adminGetWorkspaceCredentials(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	workspaceID, err := parseWorkspaceID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	creds, err := g.store.GetWorkspaceCredentials(server.ID, workspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	headerKeys := []string{}
+	envKeys := []string{}
+	if creds.Found {
+		if values, err := g.decryptMap(creds.SecretHeadersEnc); err == nil {
+			for key := range values {
+				headerKeys = append(headerKeys, key)
+			}
+			sort.Strings(headerKeys)
+		}
+		if values, err := g.decryptMap(creds.SecretEnvEnc); err == nil {
+			for key := range values {
+				envKeys = append(envKeys, key)
+			}
+			sort.Strings(envKeys)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspaceId":      workspaceID,
+		"configured":       creds.Found,
+		"secretHeaderKeys": headerKeys,
+		"secretEnvKeys":    envKeys,
+	})
+}
+
+func (g *Gateway) adminSaveWorkspaceCredentials(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var input workspaceCredentialsInput
+	if err := decodeBody(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误："+err.Error())
+		return
+	}
+	if input.WorkspaceID <= 0 {
+		writeError(w, http.StatusBadRequest, "workspaceId 必须大于 0")
+		return
+	}
+	existing, err := g.store.GetWorkspaceCredentials(server.ID, input.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	headersEnc := existing.SecretHeadersEnc
+	envEnc := existing.SecretEnvEnc
+	if input.SecretHeaders != nil {
+		if err := validateMapKeys(*input.SecretHeaders, "secretHeaders"); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		headersEnc, err = g.encryptMap(*input.SecretHeaders)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if input.SecretEnv != nil {
+		if err := validateMapKeys(*input.SecretEnv, "secretEnv"); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		envEnc, err = g.encryptMap(*input.SecretEnv)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if headersEnc == "" && envEnc == "" {
+		_ = g.store.DeleteWorkspaceCredentials(server.ID, input.WorkspaceID)
+	} else if err := g.store.UpsertWorkspaceCredentials(server.ID, input.WorkspaceID, headersEnc, envEnc); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	g.invalidateServer(server.ID, false)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspaceId": input.WorkspaceID,
+		"configured":  headersEnc != "" || envEnc != "",
+	})
+}
+
+func (g *Gateway) adminDeleteWorkspaceCredentials(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	workspaceID, err := parseWorkspaceID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := g.store.DeleteWorkspaceCredentials(server.ID, workspaceID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	g.invalidateServer(server.ID, false)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (g *Gateway) adminListCalls(w http.ResponseWriter, r *http.Request) {
 	page := parsePositiveInt(r.URL.Query().Get("page"), 1)
 	size := parsePositiveInt(r.URL.Query().Get("size"), 20)
 	if size > 100 {
 		size = 100
 	}
-	items, total, err := g.store.ListCallLogs(size, (page-1)*size, r.URL.Query().Get("serverRef"), r.URL.Query().Get("status"))
+	items, total, err := g.store.ListCallLogs(size, (page-1)*size,
+		r.URL.Query().Get("serverRef"), r.URL.Query().Get("status"),
+		r.URL.Query().Get("runId"), r.URL.Query().Get("toolCallId"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -238,11 +577,12 @@ func parsePositiveInt(raw string, fallback int) int {
 	return value
 }
 
-func (g *Gateway) fetchTools(ctx context.Context, server domain.Server) ([]domain.Tool, error) {
-	mc, err := g.clientFor(server)
+func (g *Gateway) fetchTools(ctx context.Context, server domain.Server, workspaceID int64) ([]domain.Tool, error) {
+	mc, err := g.clientFor(server, workspaceID)
 	if err != nil {
 		now := time.Now()
 		_ = g.store.SetServerTools(server.ID, server.Tools, err.Error(), &now)
+		g.recordFailure(server.ID, err.Error())
 		return nil, err
 	}
 	timeoutCtx, cancel := context.WithTimeout(ctx, g.requestTimeout(server))
@@ -253,11 +593,13 @@ func (g *Gateway) fetchTools(ctx context.Context, server domain.Server) ([]domai
 	now := time.Now()
 	if err != nil {
 		_ = g.store.RecordServerError(server.ID, err.Error(), &now)
+		g.recordFailure(server.ID, err.Error())
 		return nil, err
 	}
 	if err := g.store.SetServerTools(server.ID, tools, "", &now); err != nil {
 		return nil, err
 	}
+	g.recordSuccess(server.ID)
 	return tools, nil
 }
 

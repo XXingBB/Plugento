@@ -67,6 +67,16 @@ public class ExtensionAdminController {
         return extensionInstallApi.installZip(user.workspaceId(), file.getOriginalFilename(), file.getBytes());
     }
 
+    @AuditAction(action = "extension.install", description = "从 MCP 网关接入插件", targetType = "extension")
+    @PostMapping("/gateway")
+    public ExtensionView installGateway(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody ExtensionInstallApi.GatewayPluginInstallRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return extensionInstallApi.installGatewayPlugin(user.workspaceId(), request);
+    }
+
     @AuditAction(action = "extension.uninstall", description = "卸载扩展插件", targetType = "extension")
     @DeleteMapping("/{extensionId}")
     public ResponseEntity<Void> uninstall(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,

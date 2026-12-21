@@ -10,5 +10,10 @@ public interface McpGatewayClient {
 
     List<McpToolDefinition> listTools(String serverRef);
 
+    /** 带 workspace 上下文拉取工具（用于工作区凭据覆盖场景）；默认忽略 workspace 回退两参实现。 */
+    default List<McpToolDefinition> listTools(String serverRef, long workspaceId) {
+        return listTools(serverRef);
+    }
+
     McpCallResult callTool(McpGatewayCallRequest request);
 }

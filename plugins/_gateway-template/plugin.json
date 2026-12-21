@@ -1,0 +1,26 @@
+{
+  "apiVersion": "plugento/v1",
+  "id": "excel-gateway",
+  "name": "Excel 表格（网关版）",
+  "version": "0.1.0",
+  "kind": "tool-plugin",
+  "contractVersion": "tools/v1",
+  "description": "通过 MCP 网关接入的 Excel 服务：读表、两表比对并生成差异表",
+  "trustLevel": "verified",
+  "mcp": {
+    "transport": "gateway",
+    "serverRef": "excel-mcp",
+    "tools": ["read_table", "diff_tables", "write_result"],
+    "timeoutSeconds": 60
+  },
+  "skills": [
+    {
+      "key": "excel-gateway-reconcile",
+      "name": "两表对账（网关版）",
+      "description": "上传两张表，按主键比对缺失与字段不一致，并生成差异表",
+      "file": "skills/excel-reconcile.md",
+      "tools": ["read_table", "diff_tables", "write_result"]
+    }
+  ],
+  "config": []
+}

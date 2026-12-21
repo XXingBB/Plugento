@@ -1,6 +1,6 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Draft（设计已拍板 2026-12-21；P0 MCP 网关、P1 插件适配（含卸载接口）与 §8 Agent 级工具范围已实现，P2 其余治理待实现） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 > 架构图：[mcp-gateway-architecture.svg](../architecture/diagrams/mcp-gateway-architecture.svg) · 调用流程：[mcp-gateway-call-flow.svg](../architecture/diagrams/mcp-gateway-call-flow.svg)
 > 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
 
@@ -174,7 +174,13 @@
 | 本地 stdio | 同现有 | 清单 `config[]` 的 `secret` 字段，Plugento `SecretBox` 加密 | 以 `PLUGENTO_CONFIG_<key>` 环境变量注入子进程（现状） |
 
 - 网关模式保存配置后触发工具清单缓存失效并重置对应 provider；不重建远端进程（网关托管）。
-- 审计：Plugento 侧继续通过现有确认链路、运行追踪与操作审计记录工具调用；网关侧重连接与上游调用日志；两边通过 `runId`/`toolCallId` 关联（待网关支持，见第 10 节）。
+- **按 workspace 凭据覆盖（已实现）**：网关保留 Server 级默认凭据，并新增 `mcp_server_workspace_credentials`（`server_id + workspace_id` 唯一）保存每个工作区的 `secretHeaders`/`secretEnv` 密文；管理端点 `GET/PUT/DELETE /admin/api/servers/{ref}/credentials`（只回显 key 名称）。数据面按请求 `workspaceId` 选择客户端：存在覆盖时按 `(server, workspace)` 独立缓存 HTTP 头或 stdio 进程，覆盖 key 优先于 Server 级；未配置的工作区回退 Server 级凭据。
+- **OAuth / OBO 令牌换取（已实现，HTTP 传输）**：`mcp_server_oauth` 表保存 `flow`（`client_credentials` / `token_exchange` / `obo`）、`tokenUrl`、`clientId`、`clientSecret`（密文）、`scope`、`audience`、`userIdParam`；换取到的令牌按 `(server, flow, userId, userToken 摘要)` 缓存并注入 `Authorization: Bearer`。
+  - `client_credentials`：服务级 OAuth 客户端凭据；
+  - `token_exchange`：RFC 8693 令牌交换，需要数据面传入 `userToken`（缺失时返回明确错误）；
+  - `obo`：有 `userToken` 时走 token_exchange，否则走 `client_credentials` 并附加 `userIdParam=<userId>`（支持 `requested_subject` / `login_hint` 类 IdP）。
+  - 数据面携带 `userId` / `userToken`：Plugento 侧 `ToolInvocationContext`、`McpGatewayCallRequest`、`HttpMcpGatewayClient` 已透传 Run 所属 `userId`（`userToken` 预留供未来企业 IdP 用户令牌透传）；管理端点 `GET/PUT/DELETE /admin/api/servers/{ref}/oauth` 与管理端「OAuth/OBO」弹窗。
+- 审计：Plugento 侧继续通过现有确认链路、运行追踪与操作审计记录工具调用；网关侧记录调用日志（含 `workspaceId`/`runId`/`toolCallId`，`GET /admin/api/calls` 支持 `runId`/`toolCallId` 过滤）；管理端调用日志行提供「追踪」跳转到 Plugento 运行追踪；两边通过 `runId`/`toolCallId` 关联。
 
 ## 8. Agent 级工具范围（按 Agent 绑定插件）〔已实现 2026-12-21〕
 
@@ -213,18 +219,19 @@
 **仍待细化（实现时冻结）**
 
 1. 数据面/管理面具体端点与错误码格式（架构图给出的 `/v1/mcp/tools/list`、`/v1/mcp/tools/call`、`/admin/api/*` 为初稿命名）。
-2. OAuth / OBO 换取用户级令牌与上下文传递字段。
+2. OAuth / OBO 换取用户级令牌与上下文传递字段（已实现：`client_credentials` / `token_exchange` / `obo` + 数据面 `userId/userToken`；Plugento 透传 `userId`，企业 IdP 用户令牌需后续由登录链路提供）。
 3. `notifications/tools/list_changed` 透传、缓存 TTL 与手动刷新。
 4. 调用追踪关联：`runId` / `toolCallId` / `workspaceId` 在网关日志与 Plugento Trace 间的对齐格式。
-5. 多工作区隔离边界：server 登记共享、凭据按 workspace 隔离的细化。
+5. 多工作区凭据隔离（已实现）：Server 登记全局共享；凭据默认 Server 级，支持按 workspace 覆盖（`mcp_server_workspace_credentials` + `/admin/api/servers/{ref}/credentials`）。
 6. 超时/重试/限流默认值（建议网关负责连接级重试，业务级幂等由工具保证）。
 
 ## 11. 实施顺序（已按拍板更新）
 
 1. ~~**P0 MCP 网关 MVP**（`mcp-gateway/` Go 单二进制 + SQLite）：server 登记（远程 HTTP + 托管 stdio 子进程）、`tools/list` 缓存、`tools/call` 代理、内部 Token、凭据加密保管/注入、调用日志、Admin API；Plugento 侧新增同级菜单「MCP 网关」、后端代理 `/api/v1/admin/mcp-gateway/**` 与能力开关 `mcp-gateway`、基础管理页~~ 已于 2026-12-21 实现（见第 12 节）。
 2. ~~**P1 Plugento 适配**：插件清单 `mcp` 字段校验、`GatewayMcpClient`（`MCP_HOST` 槽位网关实现，保留 `StdioMcpHost` 兼容）、安装时网关校验 `serverRef`/工具白名单、插件页接入形态标签、产物上传回调接口（`POST /api/v1/internal/mcp-gateway/artifacts`）与 `ArtifactCollector` 衔接~~ 已于 2026-12-21 实现（见第 12 节；实际以 `McpGatewayClient` 端口 + `GatewayMcpToolProvider` 接入 `ToolRegistry`，未改 `MCP_HOST` 槽位，`StdioMcpHost` 保持兼容）。
-3. **P2 治理与体验**：~~卸载接口~~（已于 2026-12-21 实现，见第 12 节）· SSE 实时流转图、`runId`/`toolCallId` 追踪对齐、限流/熔断/健康探测、从网关目录选择 server 生成清单、文档与示例（excel 网关版）与测试。
+3. ~~**P2 治理与体验**：卸载接口、SSE 实时流转图、`runId`/`toolCallId` 追踪对齐（日志过滤 + 界面筛选）、限流/熔断/健康探测、从网关目录选择 server 生成清单（`POST /api/v1/extensions/gateway` + 管理端弹窗）、文档与示例（excel 网关版）与测试~~ 已于 2026-12-21 实现（见第 12 节）。
 4. ~~迁移与接口：`agent_profiles.plugin_keys_json`、运行时工具过滤 + `TOOL_NOT_ALLOWED` 二次校验、Agent 向导「可用插件」多选~~ 已于 2026-12-21 实现（`V20261221100000__agent_plugin_keys.sql`、`AgentProfileService`、`ChatService`、`ToolGatewayImpl`、管理端 Agent 向导/卡片）；`skills[].tools` 随网关清单实现。
+5. ~~多实例共享状态（Redis 模式）~~ 已于 2026-12-21 实现（见第 12 节与 [ADR-0021](../adr/ADR-0021-mcp-gateway-redis-shared-state.md)）。
 
 ## 12. P0 / P1 实现记录（2026-12-21）
 
@@ -244,3 +251,30 @@
   - 产物回调：`POST /api/v1/internal/mcp-gateway/artifacts`（multipart，Bearer `PLUGENTO_MCP_GATEWAY_TOKEN`，`AuthFilter` 放行该路径）→ `McpArtifactStagingService` 校验 Run 归属与大小（`plugento.mcp-gateway.max-artifact-mb`，默认 20MB）写入 `artifacts/gateway-<runId>/`，`ArtifactCollector` 收集后清理暂存文件；审计 `mcp-gateway.artifact`。
   - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；删除 `extension_configs` / `extension_install_versions` / `extension_installations` 记录，`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
   - 测试：`ExtensionManagerMcpTest`、`GatewayMcpToolProviderTest`、`McpArtifactStagingServiceTest`、`McpGatewayAdminProxyIntegrationTest`；`application.yml` 上调 multipart 上限（25MB/30MB）。
+- **P2 SSE 实时流转图（2026-12-21 已实现）**：
+  - 网关：新增 `internal/hub` 事件总线（最近 80 条环形缓冲、慢客户端丢弃）与 `GET /admin/api/stream` SSE（Bearer 内部 Token、15s 心跳）；`handleToolsCall` 在开始时发布 `call.started`、成功发布 `call.completed`（含 `durationMs`/`artifacts`）、失败发布 `call.failed`（含 `error`/`durationMs`），事件携带 `id/serverRef/serverName/toolName/workspaceId/runId/toolCallId`；`overview` 增加 `activeCalls`。
+  - Plugento 代理：`McpGatewayAdminProxyController` 白名单加入 `stream` 并做 SSE 逐块透传（关闭缓冲、逐块 flush）。
+  - 管理端：`McpGatewayPanel` 顶部新增「实时流转」SVG（Plugento Agent → MCP 网关 → MCP Server 节点；进行中/成功/失败三色流动虚线与光点，完成/失败保留 9s；Server 节点显示调用中/完成耗时/产物数/失败原因；SSE 断线 2.5s 重连；调用日志随完成事件自动刷新）。
+  - 测试：Go `TestCallEventsAndEventStream`（事件发布 + SSE 回放）与 `McpGatewayAdminProxyIntegrationTest` 的 `/stream` 透传断言。
+- **P2 其余治理（2026-12-21 已实现）**：
+  - 限流：每 Server 固定窗口每分钟上限（`PLUGENTO_MCP_GATEWAY_RATE_LIMIT_PER_MINUTE`，默认 120，0 关闭），超限返回 429 + `error` 字段并记录失败调用日志。
+  - 熔断：只统计传输/协议错误，连续达到 `..._CIRCUIT_FAILURE_THRESHOLD`（默认 5）后打开 `..._CIRCUIT_COOLDOWN_SECONDS`（默认 30s），期间调用返回 503；冷却后半开允许一次探测，成功恢复、失败立即重开；`ServerView` 暴露 `circuitOpen`/`circuitFailures`，管理端卡片显示「熔断中」。
+  - 健康探测：后台按 `..._HEALTH_INTERVAL_SECONDS`（默认 60s，0 关闭）对启用 Server 调用 `tools/list` 刷新工具缓存、`lastError` 并参与熔断状态。
+  - 追踪过滤：网关 `GET /admin/api/calls` 支持 `runId`/`toolCallId` 过滤，管理端调用日志新增两个筛选框；SSE 事件与日志同时携带 `workspaceId/runId/toolCallId` 与 Plugento Trace 对齐。
+  - 目录一键接入：`POST /api/v1/extensions/gateway` 按 `{id,name,description?,serverRef,tools?,trustLevel?}` 生成 `plugin.json`（`mcp.transport=gateway`）并复用 zip 安装/网关校验流程（审计 `extension.install`）；管理端插件页「从 MCP 网关接入」弹窗读取网关 Server 与工具，选择后自动生成并安装。
+  - 文档与示例：新增 [docs/plugin-development.md](../../docs/plugin-development.md) 第 7 节与网关版模板 `plugins/_gateway-template/`；`.env.example`、`mcp-gateway/README.md`、`security-and-config.md` 补充治理环境变量与行为。
+  - 测试：Go `TestRateLimit`、`TestCircuitBreaker`、调用日志 `runId/toolCallId` 过滤断言；Java `McpGatewayAdminProxyIntegrationTest` 覆盖 `/api/v1/extensions/gateway` 安装与卸载。
+- **按 workspace 凭据覆盖（2026-12-21 已实现）**：
+  - 网关：SQLite 新增 `mcp_server_workspace_credentials`；`clientFor(server, workspaceID)` 按 `(server, workspace)` 缓存客户端（存在覆盖时独立 HTTP 头 / stdio 进程，覆盖 key 优先并合并 Server 级默认凭据）；`tools/list` 数据面与 `tools/call` 均使用请求 `workspaceId`；新增 `GET/PUT/DELETE /admin/api/servers/{ref}/credentials`；Go `TestWorkspaceCredentialOverride` 验证 `workspaceId=5` 用覆盖、其他工作区仍用默认、删除后回退。
+  - Plugento：`McpGatewayClient.listTools(serverRef, workspaceId)` 默认重载；`HttpMcpGatewayClient` 携带 workspaceId；`ExtensionInstallService` 安装/回滚校验按工作区拉取工具。
+  - 管理端：MCP Server 卡片新增「工作区凭据」弹窗（工作区 ID、密钥请求头/密钥环境变量 JSON、保存/清除覆盖）。
+- **OAuth / OBO 与运行追踪跳转（2026-12-21 已实现）**：
+  - 网关：新增 `mcp_server_oauth` 表与 `/admin/api/servers/{ref}/oauth`；HTTP 客户端支持动态 `Authorization` 头（`mcp.NewHTTPClientWithProvider`）；令牌缓存；数据面 `tools/list`/`tools/call` 接收 `userId`/`userToken` 并通过 context 传入；`TestOAuthClientCredentialsAndOBO` 覆盖 client_credentials 缓存、obo 用户参数、token_exchange 缺失用户令牌报错、删除后回退。
+  - Plugento：`ToolInvocationContext` 增加 `userId/userToken`（4 参构造兼容）；`ToolGatewayImpl` 通过 `SessionMapper.findUserIdById` 填写 `userId`；`McpGatewayCallRequest`/`HttpMcpGatewayClient` 透传。
+  - 管理端：MCP 网关页 Server 卡片新增「OAuth/OBO」弹窗与 `OAuth · flow` 标签；调用日志新增「运行」列，点击「追踪」切换到运行记录并打开对应 Run 详情抽屉。
+- **多实例共享状态（Redis，2026-12-21 已实现，见 [ADR-0021](../adr/ADR-0021-mcp-gateway-redis-shared-state.md)）**：
+  - 配置：`PLUGENTO_MCP_GATEWAY_REDIS_URL`（`redis://` / `rediss://`，留空保持单实例 SQLite + 进程内状态）与 `PLUGENTO_MCP_GATEWAY_REDIS_PREFIX`（默认 `mgw:`）。
+  - 存储抽象：`internal/store/backend.go` 定义 `store.Backend`；`internal/store/redis.go` 实现 `RedisStore`，Server 配置（`servers:byref` / `servers:next` / `server:<id>`，工具与错误刷新用 WATCH 乐观锁）、workspace 凭据（`wscreds:<serverID>`）、OAuth 配置（`oauth:<serverID>`）与调用日志（`calls` ZSET + `call:<id>`）存 Redis；密文仍为 `enc:v1:`（密钥仅来自 `PLUGENTO_MCP_GATEWAY_SECRET_KEY`）。
+  - 运行时共享：实时事件经 Redis Pub/Sub `events` 频道广播（信封带实例 origin，去重后注入本地 Hub，各实例 `/admin/api/stream` 均可收到任意实例调用事件）；管理端变更经 `control` 频道广播 `server.invalidate`，其他实例丢弃缓存客户端并在 OAuth 变更时清理令牌缓存；限流用 Lua `INCR + PEXPIRE`（固定分钟窗口）；熔断用 Lua 读取 Redis `TIME` 维护共享 Hash（`failures/openUntil/lastError`，半开判定与成功清零原子化）；OAuth 令牌缓存存 Redis（TTL = `expires_in - 15s`）；`activeCalls` 用 ZSET 记录进行中 callId，读取时惰性清理超过请求超时上限的残留。
+  - 约束：Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错而不静默回退 SQLite；stdio 子进程与产物目录按实例本地托管（各实例各自拉起子进程）；SSE 80 条回放缓冲为实例本地；Redis 模式下带过滤条件的调用日志分页按时间倒序扫描（日志量大后需改索引结构）。
+  - 测试与 CI：Go `TestRedisSharedStateAcrossInstances`、`TestRedisSharedRateLimitAndCircuitBreaker`、`TestRedisSharedCredentialsOAuthAndInvalidation`（双实例共享 Redis，覆盖配置/日志/SSE/限流/熔断/workspace 凭据/控制消息失效/OAuth 令牌缓存/活跃调用数）；测试优先读 `MCP_GATEWAY_TEST_REDIS_URL`，未设置时自动拉起本机 `redis-server`，都没有则跳过；CI `mcp-gateway` job 增加 `redis:7` service 并注入 `MCP_GATEWAY_TEST_REDIS_URL`。
