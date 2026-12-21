@@ -125,7 +125,7 @@ class AdminApiIntegrationTest {
         assertThat(rolledBack.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(rolledBack.body()).get("version").asText()).isEqualTo("0.1.0");
 
-        // 1.1.1 卸载：清理所有 workspace 的安装记录（共享运行态），拒绝目录扫描插件，并允许重装
+        // 1.1.1 卸载：其他 workspace 仍安装时拒绝；清理本 workspace 的记录；拒绝目录扫描插件；允许重装
         long installationId = jdbcTemplate.queryForObject(
                 "SELECT id FROM extension_installations WHERE workspace_id = 1 AND extension_id = 'test-zip-plugin'",
                 Long.class);
@@ -142,6 +142,15 @@ class AdminApiIntegrationTest {
                 INSERT INTO extension_configs (installation_id, config_key, value_enc, is_secret, updated_at)
                 VALUES (?, 'other', 'other-value', 0, NOW(3))
                 """, otherInstallationId);
+        HttpResponse<String> otherWorkspaceUninstall = send(
+                "DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken);
+        assertThat(otherWorkspaceUninstall.statusCode()).isEqualTo(400);
+        assertThat(otherWorkspaceUninstall.body()).contains("其他工作区仍安装该扩展");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM extension_installations WHERE extension_id = 'test-zip-plugin'",
+                Long.class)).isEqualTo(2L);
+        jdbcTemplate.update("DELETE FROM extension_configs WHERE installation_id = ?", otherInstallationId);
+        jdbcTemplate.update("DELETE FROM extension_installations WHERE id = ?", otherInstallationId);
         HttpResponse<String> uninstalled = send(
                 "DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken);
         assertThat(uninstalled.statusCode()).isEqualTo(204);
@@ -154,9 +163,6 @@ class AdminApiIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM extension_installations WHERE extension_id = 'test-zip-plugin'",
                 Long.class)).isZero();
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM extension_configs WHERE installation_id = ?", Long.class, otherInstallationId))
-                .isZero();
         HttpResponse<String> directoryPluginUninstall = send(
                 "DELETE", "/api/v1/extensions/excel", null, adminToken);
         assertThat(directoryPluginUninstall.statusCode()).isEqualTo(400);

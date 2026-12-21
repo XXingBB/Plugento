@@ -251,9 +251,14 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         if (!extensionManager.isInstalled(extensionId)) {
             throw new IllegalArgumentException("目录加载的插件不支持卸载：" + extensionId);
         }
-        // 扩展运行态与安装目录是进程级共享的：按 extensionId 清理所有 workspace 的安装记录，
-        // 否则其他 workspace 会留下指向已删归档的悬空行，并被全局下线。
+        // 扩展运行态与安装目录是进程级共享的：若其他 workspace 仍有安装记录，先拒绝卸载；
+        // 否则会删掉其他 workspace 的配置/版本并把它全局下线。
         List<ExtensionInstallationRow> rows = installationMapper.listByExtensionId(extensionId);
+        for (ExtensionInstallationRow row : rows) {
+            if (row.workspaceId != null && row.workspaceId != workspaceId) {
+                throw new IllegalArgumentException("其他工作区仍安装该扩展，无法卸载：" + extensionId);
+            }
+        }
         for (ExtensionInstallationRow row : rows) {
             configMapper.deleteByInstallation(row.id);
             versionMapper.deleteByInstallation(row.id);
