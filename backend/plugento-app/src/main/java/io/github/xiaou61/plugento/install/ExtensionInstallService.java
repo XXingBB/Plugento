@@ -271,7 +271,12 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         deleteRecursively(installRoot.resolve(".versions").resolve(extensionId).normalize());
         if (restoredDirectoryPlugin != null) {
             // 同 id 的目录扫描插件在安装时被安装目录副本覆盖，卸载后恢复它的工具提供者
-            registerToolProvider(restoredDirectoryPlugin);
+            try {
+                registerToolProvider(restoredDirectoryPlugin);
+            } catch (RuntimeException e) {
+                // 网关客户端未启用时启动路径也跳过注册；不能让它回滚已完成的卸载事务
+                log.warn("恢复目录插件工具提供者失败（下次启动会重新加载）：{}", e.getMessage());
+            }
         }
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("extensionId", extensionId);
