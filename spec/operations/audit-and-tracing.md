@@ -57,7 +57,7 @@ HTTP 请求
 
 1. **热路径只入队**：`TraceRecorder` 在 LLM/工具循环中只做轻量组装与入队，队列满时计数丢弃，绝不阻塞模型/工具主流程。
 2. **业务状态与轨迹分析拆分**：`runs`/`usage_records`/`audit_logs` 留在业务 MySQL 同步强一致；轨迹写独立 `trace_*` 表（MVP 同实例独立 Hikari 连接池 `TraceJdbc`，可通过 `PLUGENTO_TRACE_DB_URL` 切到独立库/Schema）。
-3. **队列用 Redis Streams**：多实例共享、Consumer Group、`XAUTOCLAIM` 接管 pending（Worker 启动时及每 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` 周期，默认 30s，接管的消息返回并重放）、`XACK` + 近似 `XTRIM`；未配置 Redis 时自动退回有界内存队列（本地/测试）。
+3. **队列用 Redis Streams**：多实例共享、Consumer Group、`XAUTOCLAIM` 接管 pending（Worker 启动时及每 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` 周期，默认 30s，接管的消息返回并重放；用 `ClaimedMessages.getId()` 的 next-start 游标续扫，避免大 PEL 重复扫头部）、`XACK` + 近似 `XTRIM`；未配置 Redis 时自动退回有界内存队列（本地/测试）。
 4. **批量落库**：Worker 批量消费（默认 200 条 / 200ms），`TraceStoreWriter` 批量 `INSERT IGNORE`（span/event 幂等）与 UPSERT `trace_runs`。
 5. **标准兼容**：内部模型字段对齐 OpenTelemetry `trace_id/span_id/parent_span_id` 与 GenAI 语义约定，对外提供 OTLP 接收端点。
 6. **分级保留 + 采样**：原始明细 7 天 / 步骤摘要 30 天 / Run 汇总 90 天；健康成功 span 采样，摘要、关键事件、非成功 span 始终保留。
