@@ -53,6 +53,7 @@ mcp-gateway/
 | `GET/PATCH/DELETE /admin/api/servers/{ref}` | 单个 Server 查看、修改、删除 |
 | `POST /admin/api/servers/{ref}/refresh` | 实时连接（或拉起 stdio 进程）拉取 `tools/list` 并更新缓存 |
 | `GET /admin/api/servers/{ref}/tools` | 查看缓存工具、最近错误与检查时间 |
+| `POST /admin/api/servers/{ref}/tools/call` | 管理端试调用工具：`{tool, arguments?, workspaceId?, runId?, sessionId?, toolCallId?, userId?, userToken?}`，与数据面共用限流/熔断/凭据/OAuth/日志/SSE 事件 |
 | `GET /admin/api/calls?page=&size=&serverRef=&status=&runId=&toolCallId=` | 调用日志分页（支持按 serverRef / status / runId / toolCallId 过滤） |
 | `GET /admin/api/calls/{id}` | 单条调用日志 |
 
@@ -79,6 +80,28 @@ Server 输入字段：`ref`（`^[a-z0-9][a-z0-9-]*$`）、`name`、`transport`�
   - 缓存失效：管理端修改/删除 Server、workspace 凭据或 OAuth 配置时，经 Redis `control` 频道广播，其他实例立即丢弃对应缓存客户端（stdio 进程按实例各托管一份）并清理 OAuth 令牌缓存。
   - Redis 故障时：限流/熔断查询按放行处理并记录日志；配置与日志读写返回错误，不会静默退回本地 SQLite。
 
+## Mock MCP Server（联调/演示）
+
+`cmd/plugento-mock-mcp` 是内置的 Mock MCP Server（Streamable HTTP + 模拟 OAuth 令牌端点），用于验证工具发现/调用、SSE 流转、限流熔断、工作区凭据/OAuth 注入与产物回调。
+
+- 启动：`PLUGENTO_MOCK_MCP_ADDR=127.0.0.1:9200 go run ./cmd/plugento-mock-mcp`（默认监听 `127.0.0.1:9200`）。
+- 端点：`POST /mcp`（MCP 协议）、`POST /oauth/token`（模拟 OAuth 令牌端点）、`GET /healthz`。
+- 工具：
+
+| 工具 | 类型 | 说明 |
+| --- | --- | --- |
+| `echo` | 只读 | 回显 `text` |
+| `get_time` | 只读 | 返回当前 UTC / Unix 毫秒 / 本地时间 |
+| `whoami` | 只读 | 返回请求携带的 `Authorization` 与请求头（验证静态密钥、工作区覆盖、OAuth/OBO 令牌） |
+| `add` | 只读 | 计算 `a + b` |
+| `slow` | 只读 | 等待 `seconds`（最大 30）后返回，用于实时流转 / activeCalls / 超时 |
+| `fail` | 写操作 | 返回 `isError=true` 业务失败（不计入熔断） |
+| `error` | 写操作 | 返回 JSON-RPC 错误，连续失败可触发熔断 |
+| `make_artifact` | 写操作 | 通过 `structuredContent.artifacts[].dataBase64` 生成文本产物（需真实 Run 上下文经网关回调上传） |
+
+- 模拟 OAuth（`POST /oauth/token`，表单编码，要求 `client_id`）：`grant_type=client_credentials` 返回 `mock-cc`（带用户参数如 `requested_subject=42` 时返回 `mock-cc-42`）；`grant_type=urn:ietf:params:oauth:grant-type:token-exchange` 返回 `mock-ex-<subject_token 摘要>`。
+- 在网关登记：Server URL 填 `http://127.0.0.1:9200/mcp`。测试 OAuth/OBO 时 Token URL 填 `http://127.0.0.1:9200/oauth/token`、Client ID 任意非空（如 `mock-client`）、OBO 用户 ID 参数填 `requested_subject`，再在管理端「查看工具」里试调用 `whoami` 观察注入的 `Authorization`。
+
 ## 构建与测试
 
 ```powershell
@@ -87,6 +110,7 @@ cd mcp-gateway
 go test ./...   # Redis 集成测试：MCP_GATEWAY_TEST_REDIS_URL 指向测试 Redis；未设置时自动尝试本机 redis-server，找不到则跳过
 go vet ./...
 go build -o dist/plugento-mcp-gateway.exe ./cmd/plugento-mcp-gateway
+go build -o dist/plugento-mock-mcp.exe ./cmd/plugento-mock-mcp
 ```
 
 Linux 交叉编译：`GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/plugento-mcp-gateway-linux-amd64 ./cmd/plugento-mcp-gateway`。

@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Col,
+  Drawer,
   EditOutlined,
   Empty,
   Flex,
@@ -30,9 +31,20 @@ import {
 type McpToolView = {
   name: string;
   description: string;
+  inputSchema?: unknown;
   readOnly?: boolean;
   destructive?: boolean;
 };
+
+type TryToolResult = {
+  kind: 'success' | 'toolError' | 'requestError';
+  content?: string;
+  error?: string;
+  structuredContent?: unknown;
+  artifacts?: { file: string; name: string }[];
+};
+
+type TryToolForm = { arguments?: string; workspaceId?: number; userId?: number; userToken?: string };
 
 type McpServerView = {
   id: number;
@@ -167,6 +179,10 @@ function flowColor(stage: FlowStage): string {
   return '#2563eb';
 }
 
+function toolCountLabel(server: McpServerView): string {
+  return server.toolCount > 0 ? `（${server.toolCount}）` : '';
+}
+
 function formatTime(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
@@ -200,6 +216,11 @@ export function McpGatewayPanel({
   const [oauthSaving, setOauthSaving] = useState(false);
   const [oauthHasSecret, setOauthHasSecret] = useState(false);
   const [oauthFlow, setOauthFlow] = useState('client_credentials');
+  const [toolsServerRef, setToolsServerRef] = useState<string | null>(null);
+  const [tryTool, setTryTool] = useState<{ server: McpServerView; tool: McpToolView } | null>(null);
+  const [tryForm] = Form.useForm<TryToolForm>();
+  const [tryRunning, setTryRunning] = useState(false);
+  const [tryResult, setTryResult] = useState<TryToolResult | null>(null);
   const [flows, setFlows] = useState<FlowState[]>([]);
   const [live, setLive] = useState(false);
   const [callTick, setCallTick] = useState(0);
@@ -209,6 +230,10 @@ export function McpGatewayPanel({
   const reloadParams = useMemo(
     () => ({ reload: reloadKey, tick: callTick, runId: runIdFilter, toolCallId: toolCallIdFilter }),
     [reloadKey, callTick, runIdFilter, toolCallIdFilter],
+  );
+  const toolsServer = useMemo(
+    () => (toolsServerRef && servers ? servers.find((server) => server.ref === toolsServerRef) ?? null : null),
+    [servers, toolsServerRef],
   );
 
   function loadServers() {
@@ -432,6 +457,66 @@ export function McpGatewayPanel({
       loadServers();
     } finally {
       setRefreshingRef(null);
+    }
+  }
+
+  function openTryTool(server: McpServerView, tool: McpToolView) {
+    setTryTool({ server, tool });
+    setTryResult(null);
+    tryForm.resetFields();
+    tryForm.setFieldsValue({ arguments: '{}' });
+  }
+
+  async function runTryTool() {
+    if (!token || !tryTool) return;
+    let values: TryToolForm;
+    try {
+      values = await tryForm.validateFields();
+    } catch {
+      return;
+    }
+    let parsedArgs: unknown;
+    try {
+      parsedArgs = JSON.parse(values.arguments?.trim() || '{}');
+    } catch {
+      message.error('参数需要是合法的 JSON，例如 {"text": "hello"}');
+      return;
+    }
+    if (parsedArgs === null || typeof parsedArgs !== 'object' || Array.isArray(parsedArgs)) {
+      message.error('参数需要是 JSON 对象');
+      return;
+    }
+    setTryRunning(true);
+    setTryResult(null);
+    try {
+      const res = await apiRequest<{
+        content?: string;
+        structuredContent?: unknown;
+        artifacts?: { file: string; name: string }[];
+        isError?: boolean;
+        error?: string;
+      }>(`/api/v1/admin/mcp-gateway/servers/${tryTool.server.ref}/tools/call`, token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tool: tryTool.tool.name,
+          arguments: parsedArgs,
+          workspaceId: values.workspaceId ?? 0,
+          userId: values.userId ?? 0,
+          userToken: values.userToken?.trim() || undefined,
+        }),
+      });
+      setTryResult({
+        kind: res.isError ? 'toolError' : 'success',
+        content: res.content,
+        error: res.error,
+        structuredContent: res.structuredContent,
+        artifacts: res.artifacts,
+      });
+      setCallTick((tick) => tick + 1);
+    } catch (e) {
+      setTryResult({ kind: 'requestError', error: e instanceof Error ? e.message : '调用失败' });
+    } finally {
+      setTryRunning(false);
     }
   }
 
@@ -957,6 +1042,9 @@ export function McpGatewayPanel({
                     )}
                     <div className="plugento-market-footer">
                       <Space size={4} wrap>
+                        <Button size="small" onClick={() => setToolsServerRef(server.ref)}>
+                          查看工具{toolCountLabel(server)}
+                        </Button>
                         <Button
                           size="small"
                           loading={refreshingRef === server.ref}
@@ -1282,6 +1370,186 @@ export function McpGatewayPanel({
             </>
           )}
         </Form>
+      </Modal>
+
+      <Drawer
+        open={toolsServer !== null}
+        onClose={() => setToolsServerRef(null)}
+        width={640}
+        title={toolsServer ? `工具清单：${toolsServer.name}（${toolsServer.ref}）` : '工具清单'}
+        extra={
+          toolsServer ? (
+            <Button
+              size="small"
+              loading={refreshingRef === toolsServer.ref}
+              onClick={() => void refreshTools(toolsServer)}
+            >
+              刷新工具
+            </Button>
+          ) : null
+        }
+      >
+        {toolsServer && (
+          <>
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+              共 {toolsServer.toolCount} 个工具 · 最近刷新：{formatTime(toolsServer.toolsFetchedAt)}。点击「试调用」会走与 Agent 相同的网关链路（限流 / 熔断 / 凭据 / OAuth），并写入调用日志与实时流转图。
+            </Typography.Paragraph>
+            {toolsServer.tools.length === 0 ? (
+              <Empty description="尚未拉取工具清单，请点击右上角「刷新工具」" />
+            ) : (
+              <Flex vertical gap={10}>
+                {toolsServer.tools.map((tool) => (
+                  <Card
+                    key={tool.name}
+                    size="small"
+                    title={
+                      <Space size={6} wrap>
+                        <Typography.Text strong>{tool.name}</Typography.Text>
+                        {tool.readOnly && <Tag color="blue">只读</Tag>}
+                        {tool.destructive && <Tag color="gold">破坏性</Tag>}
+                        {!tool.readOnly && !tool.destructive && <Tag>写操作</Tag>}
+                      </Space>
+                    }
+                    extra={
+                      <Button size="small" type="primary" ghost onClick={() => openTryTool(toolsServer, tool)}>
+                        试调用
+                      </Button>
+                    }
+                  >
+                    <div className="plugento-market-desc" style={{ marginBottom: 8 }}>
+                      {tool.description || '（无描述）'}
+                    </div>
+                    {tool.inputSchema !== undefined && tool.inputSchema !== null && (
+                      <details>
+                        <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--pl-ink-soft)' }}>入参 Schema</summary>
+                        <pre style={{ margin: '8px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 220 }}>
+                          {JSON.stringify(tool.inputSchema, null, 2)}
+                        </pre>
+                      </details>
+                    )}
+                  </Card>
+                ))}
+              </Flex>
+            )}
+          </>
+        )}
+      </Drawer>
+
+      <Modal
+        open={tryTool !== null}
+        title={tryTool ? `试调用：${tryTool.server.name} / ${tryTool.tool.name}` : '试调用'}
+        width={620}
+        destroyOnHidden
+        onCancel={() => {
+          if (!tryRunning) {
+            setTryTool(null);
+            setTryResult(null);
+          }
+        }}
+        footer={
+          <Space>
+            <Button
+              disabled={tryRunning}
+              onClick={() => {
+                setTryTool(null);
+                setTryResult(null);
+              }}
+            >
+              关闭
+            </Button>
+            <Button type="primary" loading={tryRunning} onClick={() => void runTryTool()}>
+              调用
+            </Button>
+          </Space>
+        }
+      >
+        <Form<TryToolForm> form={tryForm} layout="vertical">
+          <Form.Item
+            name="arguments"
+            label="参数（JSON 对象）"
+            rules={[{ required: true, message: '请输入参数 JSON，例如 {}' }]}
+          >
+            <Input.TextArea rows={5} placeholder='{"text": "hello"}' style={{ fontFamily: 'monospace' }} />
+          </Form.Item>
+          <Flex gap={16} wrap>
+            <Form.Item
+              name="workspaceId"
+              label="工作区 ID（可选）"
+              style={{ flex: 1, minWidth: 140 }}
+              extra="用于验证工作区凭据覆盖"
+            >
+              <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="0" />
+            </Form.Item>
+            <Form.Item
+              name="userId"
+              label="用户 ID（可选）"
+              style={{ flex: 1, minWidth: 140 }}
+              extra="用于验证 OAuth OBO 用户参数"
+            >
+              <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="0" />
+            </Form.Item>
+          </Flex>
+          <Form.Item
+            name="userToken"
+            label="用户令牌 userToken（可选）"
+            extra="用于验证 OAuth token_exchange（RFC 8693）或 OBO 的用户令牌交换"
+          >
+            <Input.Password placeholder="留空则不传 userToken" autoComplete="off" />
+          </Form.Item>
+        </Form>
+        {tryResult && (
+          <Flex vertical gap={8}>
+            {tryResult.kind === 'success' && (
+              <Alert
+                type="success"
+                showIcon
+                message={`调用成功${tryResult.artifacts && tryResult.artifacts.length > 0 ? ` · 产物 ${tryResult.artifacts.length} 个` : ''}`}
+              />
+            )}
+            {tryResult.kind === 'toolError' && (
+              <Alert type="warning" showIcon message="工具返回错误（isError=true）" description={tryResult.error || tryResult.content} />
+            )}
+            {tryResult.kind === 'requestError' && (
+              <Alert type="error" showIcon message="调用失败" description={tryResult.error} />
+            )}
+            {tryResult.content && (
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  返回内容
+                </Typography.Text>
+                <pre style={{ margin: '4px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 200, whiteSpace: 'pre-wrap' }}>
+                  {tryResult.content}
+                </pre>
+              </div>
+            )}
+            {tryResult.structuredContent !== undefined && tryResult.structuredContent !== null && (
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  structuredContent
+                </Typography.Text>
+                <pre style={{ margin: '4px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 220 }}>
+                  {JSON.stringify(tryResult.structuredContent, null, 2)}
+                </pre>
+              </div>
+            )}
+            {tryResult.artifacts && tryResult.artifacts.length > 0 && (
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  产物
+                </Typography.Text>
+                <div style={{ marginTop: 4 }}>
+                  <Space wrap>
+                    {tryResult.artifacts.map((artifact) => (
+                      <Tag key={artifact.file} color="green">
+                        {artifact.name} · {artifact.file}
+                      </Tag>
+                    ))}
+                  </Space>
+                </div>
+              </div>
+            )}
+          </Flex>
+        )}
       </Modal>
     </Flex>
   );
