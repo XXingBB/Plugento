@@ -9,11 +9,13 @@ import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +26,13 @@ public class ScheduledTaskService implements ScheduledTaskApi {
 
     private final ScheduledTaskMapper taskMapper;
     private final SessionMapper sessionMapper;
+    private final long pollIntervalMs;
 
-    public ScheduledTaskService(ScheduledTaskMapper taskMapper, SessionMapper sessionMapper) {
+    public ScheduledTaskService(ScheduledTaskMapper taskMapper, SessionMapper sessionMapper,
+            @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.sessionMapper = sessionMapper;
+        this.pollIntervalMs = pollIntervalMs;
     }
 
     @Override
@@ -156,13 +161,23 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         return trimmed;
     }
 
-    private static String requireCron(String expression) {
+    private String requireCron(String expression) {
         if (expression == null || expression.isBlank()) {
             throw new IllegalArgumentException("cronExpression 不能为空");
         }
         String trimmed = expression.trim();
         try {
-            CronExpression.parse(trimmed);
+            CronExpression parsed = CronExpression.parse(trimmed);
+            ZonedDateTime first = parsed.next(ZonedDateTime.now(ZoneOffset.UTC));
+            if (first == null) {
+                throw new IllegalArgumentException("cronExpression 没有未来执行时间");
+            }
+            if (pollIntervalMs > 0) {
+                ZonedDateTime second = parsed.next(first);
+                if (second != null && Duration.between(first, second).toMillis() < pollIntervalMs) {
+                    throw new IllegalArgumentException("cronExpression 执行频率不能快于调度轮询间隔（" + pollIntervalMs + "ms）");
+                }
+            }
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("cronExpression 无效：" + e.getMessage());
         }

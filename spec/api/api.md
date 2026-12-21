@@ -93,7 +93,7 @@
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
 | GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt}` |
-| POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
+| POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
 | PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
 | DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
 

@@ -70,6 +70,10 @@ class ScheduledTaskIntegrationTest {
             HttpResponse<String> invalid = send("POST", "/api/v1/admin/scheduled-tasks", Map.of(
                     "name", "坏 cron", "sessionId", sessionId, "cronExpression", "not-a-cron", "prompt", "x"), token);
             assertThat(invalid.statusCode()).isEqualTo(400);
+            HttpResponse<String> tooFrequent = send("POST", "/api/v1/admin/scheduled-tasks", Map.of(
+                    "name", "太快", "sessionId", sessionId, "cronExpression", "*/5 * * * * *", "prompt", "x"), token);
+            assertThat(tooFrequent.statusCode()).isEqualTo(400);
+            assertThat(tooFrequent.body()).contains("不能快于调度轮询间隔");
 
             HttpResponse<String> logs = send("GET",
                     "/api/v1/admin/audit-logs?page=1&size=10&action=scheduled-task.create", null, token);

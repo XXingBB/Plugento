@@ -2149,13 +2149,55 @@ export default function App() {
     {
       title: '操作',
       valueType: 'option',
-      width: 90,
+      width: 150,
       render: (_, record) => (
-        <Popconfirm title="确认删除这个定时任务？" onConfirm={() => void deleteScheduledTask(record.id)}>
-          <Button size="small" danger type="link">
-            删除
-          </Button>
-        </Popconfirm>
+        <Space size={4}>
+          <ModalForm<ScheduledTaskForm>
+            title={`编辑定时任务：${record.name}`}
+            width={560}
+            initialValues={{
+              name: record.name,
+              sessionId: record.sessionId,
+              cronExpression: record.cronExpression,
+              prompt: record.prompt,
+              enabled: record.enabled,
+            }}
+            trigger={
+              <Button size="small" type="link">
+                编辑
+              </Button>
+            }
+            onFinish={async (values) => {
+              try {
+                await apiRequest(`/api/v1/admin/scheduled-tasks/${record.id}`, token, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ ...values, sessionId: Number(values.sessionId) }),
+                });
+                message.success('定时任务已更新');
+                reload();
+                return true;
+              } catch (e) {
+                message.error(e instanceof Error ? e.message : '更新失败');
+                return false;
+              }
+            }}
+          >
+            <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+            <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
+            <ProFormText
+              name="cronExpression"
+              label="cron 表达式（UTC，6 段）"
+              rules={[{ required: true, message: '请输入 cron 表达式' }]}
+            />
+            <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            <ProFormSwitch name="enabled" label="启用" />
+          </ModalForm>
+          <Popconfirm title="确认删除这个定时任务？" onConfirm={() => void deleteScheduledTask(record.id)}>
+            <Button size="small" danger type="link">
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
       ),
     },
   ];

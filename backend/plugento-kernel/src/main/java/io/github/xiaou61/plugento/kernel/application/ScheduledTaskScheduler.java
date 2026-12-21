@@ -1,6 +1,8 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
+import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import jakarta.annotation.PreDestroy;
@@ -69,8 +71,14 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
                 continue; // 另一个副本已先 claim
             }
             try {
-                chatApi.startRun(task.workspaceId, task.createdBy, task.sessionId, task.prompt, List.of(), null);
+                RunView started = chatApi.startRun(
+                        task.workspaceId, task.createdBy, task.sessionId, task.prompt, List.of(), null);
                 fired++;
+                recordTerminalResult(task, started, now);
+            } catch (NotFoundException e) {
+                String message = e.getMessage() == null ? "关联会话已不存在" : e.getMessage();
+                taskMapper.disable(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
+                log.warn("定时任务 {} 的关联会话已不存在，已停用：{}", task.id, message);
             } catch (RuntimeException e) {
                 String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 taskMapper.setLastError(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
@@ -78,6 +86,50 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             }
         }
         return fired;
+    }
+
+    private void recordTerminalResult(ScheduledTaskRow task, RunView run, Instant now) {
+        if (run == null) {
+            return;
+        }
+        if (!isTerminal(run.status())) {
+            Thread.ofVirtual().name("plugento-scheduled-task-watch-" + task.id).start(() -> watchRun(task, run.id()));
+            return;
+        }
+        applyTerminal(task, run, now);
+    }
+
+    private void watchRun(ScheduledTaskRow task, long runId) {
+        for (int i = 0; i < 600; i++) {
+            try {
+                Thread.sleep(1000);
+                RunView current = chatApi.getRun(task.workspaceId, task.createdBy, runId);
+                if (current != null && isTerminal(current.status())) {
+                    applyTerminal(task, current, Instant.now());
+                    return;
+                }
+            } catch (NotFoundException e) {
+                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException e) {
+                log.debug("查询定时任务 Run {} 状态失败：{}", runId, e.getMessage());
+            }
+        }
+    }
+
+    private void applyTerminal(ScheduledTaskRow task, RunView run, Instant now) {
+        Instant finishedAt = run.finishedAt() != null ? run.finishedAt() : now;
+        String error = run.errorMessage();
+        if (error == null && "FAILED".equals(run.status())) {
+            error = "Run FAILED";
+        }
+        taskMapper.setResult(task.id, finishedAt, error, now);
+    }
+
+    private static boolean isTerminal(String status) {
+        return "COMPLETED".equals(status) || "FAILED".equals(status) || "CANCELLED".equals(status);
     }
 
     @PreDestroy

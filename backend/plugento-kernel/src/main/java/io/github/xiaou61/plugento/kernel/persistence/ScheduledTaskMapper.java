@@ -63,6 +63,18 @@ public interface ScheduledTaskMapper {
     int setLastError(@Param("id") long id, @Param("lastError") String lastError,
             @Param("updatedAt") Instant updatedAt);
 
+    /** 异步 Run 到终态后回写：last_run_at 用完成时间，last_error 取错误信息（成功为 null）。 */
+    @Update("""
+            UPDATE scheduled_tasks SET last_run_at = #{lastRunAt}, last_error = #{lastError}, updated_at = #{updatedAt}
+            WHERE id = #{id}
+            """)
+    int setResult(@Param("id") long id, @Param("lastRunAt") Instant lastRunAt,
+            @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
+
+    /** 会话已被删除时停用任务，避免调度器永久重试。 */
+    @Update("UPDATE scheduled_tasks SET enabled = 0, last_error = #{lastError}, updated_at = #{updatedAt} WHERE id = #{id}")
+    int disable(@Param("id") long id, @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
+
     @Delete("DELETE FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}")
     int delete(@Param("id") long id, @Param("workspaceId") long workspaceId);
 }
