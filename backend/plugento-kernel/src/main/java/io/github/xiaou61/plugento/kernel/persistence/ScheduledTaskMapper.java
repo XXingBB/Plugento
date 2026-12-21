@@ -51,12 +51,17 @@ public interface ScheduledTaskMapper {
             """)
     int update(ScheduledTaskRow row);
 
+    /** 原子 claim：只有把 last_run_at 从 expected 改成 now 成功的一条（多副本只有一个）才可执行。 */
     @Update("""
-            UPDATE scheduled_tasks SET last_run_at = #{lastRunAt}, last_error = #{lastError}, updated_at = #{updatedAt}
-            WHERE id = #{id}
+            UPDATE scheduled_tasks SET last_run_at = #{lastRunAt}, last_error = NULL, updated_at = #{updatedAt}
+            WHERE id = #{id} AND enabled = 1 AND last_run_at <=> #{expectedLastRunAt}
             """)
-    int markRun(@Param("id") long id, @Param("lastRunAt") Instant lastRunAt,
-            @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
+    int claimRun(@Param("id") long id, @Param("expectedLastRunAt") Instant expectedLastRunAt,
+            @Param("lastRunAt") Instant lastRunAt, @Param("updatedAt") Instant updatedAt);
+
+    @Update("UPDATE scheduled_tasks SET last_error = #{lastError}, updated_at = #{updatedAt} WHERE id = #{id}")
+    int setLastError(@Param("id") long id, @Param("lastError") String lastError,
+            @Param("updatedAt") Instant updatedAt);
 
     @Delete("DELETE FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}")
     int delete(@Param("id") long id, @Param("workspaceId") long workspaceId);

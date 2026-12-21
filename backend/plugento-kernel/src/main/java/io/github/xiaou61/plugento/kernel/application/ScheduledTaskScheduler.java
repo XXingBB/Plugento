@@ -65,13 +65,15 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             if (next == null || next.isAfter(now)) {
                 continue;
             }
+            if (taskMapper.claimRun(task.id, task.lastRunAt, now, now) == 0) {
+                continue; // 另一个副本已先 claim
+            }
             try {
                 chatApi.startRun(task.workspaceId, task.createdBy, task.sessionId, task.prompt, List.of(), null);
-                taskMapper.markRun(task.id, now, null, now);
                 fired++;
             } catch (RuntimeException e) {
                 String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                taskMapper.markRun(task.id, now, message.length() > 1000 ? message.substring(0, 1000) : message, now);
+                taskMapper.setLastError(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
                 log.warn("定时任务 {} 触发失败：{}", task.id, message);
             }
         }

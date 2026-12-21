@@ -33,12 +33,16 @@ class ScheduledTaskSchedulerTest {
         task.enabled = true;
         task.createdAt = now.minusSeconds(300);
         when(mapper.listEnabled()).thenReturn(List.of(task));
+        when(mapper.claimRun(1L, null, now, now)).thenReturn(1);
 
         ScheduledTaskScheduler scheduler = new ScheduledTaskScheduler(mapper, chatApi, 0L);
 
         assertThat(scheduler.runDue(now)).isEqualTo(1);
         verify(chatApi).startRun(7L, 9L, 8L, "请检查", List.of(), null);
-        verify(mapper).markRun(1L, now, null, now);
+        verify(mapper).claimRun(1L, null, now, now);
+
+        when(mapper.claimRun(1L, null, now, now)).thenReturn(0);
+        assertThat(scheduler.runDue(now)).isZero();
     }
 
     @Test
