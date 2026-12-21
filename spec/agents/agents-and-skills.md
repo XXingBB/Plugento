@@ -1,6 +1,6 @@
 # 05 · 多 Agent、技能与市场
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
 ## 1. 模型
 
@@ -26,7 +26,10 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `systemPrompt` | 注入系统提示词 |
 | `modelProfileId` | 可空，空则使用默认模型 Profile |
 | `skillKeys` | 绑定技能 Key 列表（去重、规范化） |
+| `pluginKeys` | 可用插件 id 列表（`plugin_keys_json`）；`null` 兼容旧行为（可见工作区全部已启用插件工具），`[]` 不授予任何插件工具，数组仅允许所列插件；缺省创建/模板安装为 `null` |
 | `isDefault` / `enabled` | 默认 Agent 只能一个；停用后不出现在工作台 `/agents` |
+
+**Agent 级工具范围**：自建 Agent 的模型工具列表按 `pluginKeys` 过滤（`ChatService`）；`ToolGateway` 调用前再次校验目标工具所属插件是否在范围内，越权返回 `TOOL_NOT_ALLOWED`（不进入确认卡）。技能 `skillKeys` 仍只影响系统提示词，不限制工具。管理端 Agent 向导「能力配置」步骤提供「可用插件」多选（新建与旧数据默认全选当前已启用工具插件，显式清空即 `[]`），Agent 卡片展示可用插件标签；`null`（历史数据/模板安装）显示为「全部已启用插件」。
 
 ### 2.1 官方 Agent 模板（`AgentProfileService.TEMPLATES`）
 

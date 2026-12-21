@@ -13,7 +13,9 @@ import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
+import io.github.xiaou61.plugento.kernel.application.AgentProfileService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
+import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
@@ -42,6 +44,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final ArtifactCollector artifactCollector;
     private final SlotRegistry slotRegistry;
     private final TraceRecorder traceRecorder;
+    private final AgentProfileMapper agentProfileMapper;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -49,7 +52,8 @@ public class ToolGatewayImpl implements ToolGateway {
             ConfirmationGate confirmationGate,
             ArtifactCollector artifactCollector,
             SlotRegistry slotRegistry,
-            TraceRecorder traceRecorder) {
+            TraceRecorder traceRecorder,
+            AgentProfileMapper agentProfileMapper) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -57,6 +61,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.artifactCollector = artifactCollector;
         this.slotRegistry = slotRegistry;
         this.traceRecorder = traceRecorder;
+        this.agentProfileMapper = agentProfileMapper;
     }
 
     @Override
@@ -77,6 +82,13 @@ public class ToolGatewayImpl implements ToolGateway {
             return new ToolResult(call.id(), "未知工具：" + call.name(), true, List.of());
         }
         ToolRegistry.Resolved resolved = resolvedOpt.get();
+        if (run.agentProfileId != null) {
+            var agentProfile = agentProfileMapper.findById(run.agentProfileId, workspaceId).orElse(null);
+            if (!AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId())) {
+                return new ToolResult(call.id(),
+                        "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name(), true, List.of());
+            }
+        }
         boolean needsConfirmation = policyRequiresConfirmation(
                 resolved.registration().trustLevel(), resolved.descriptor());
 

@@ -15,7 +15,7 @@ import org.apache.ibatis.annotations.Update;
 public interface AgentProfileMapper {
 
     String COLUMNS = "id, workspace_id, name, icon, description, category, runtime_kind, system_prompt, model_profile_id, "
-            + "skill_keys_json, is_default, enabled, created_at, updated_at";
+            + "skill_keys_json, plugin_keys_json, is_default, enabled, created_at, updated_at";
 
     @Select("SELECT COUNT(*) FROM agent_profiles WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
@@ -41,9 +41,9 @@ public interface AgentProfileMapper {
 
     @Insert("""
             INSERT INTO agent_profiles (workspace_id, name, icon, description, category, runtime_kind, system_prompt,
-                                        model_profile_id, skill_keys_json, is_default, enabled, created_at, updated_at)
+                                        model_profile_id, skill_keys_json, plugin_keys_json, is_default, enabled, created_at, updated_at)
             VALUES (#{workspaceId}, #{name}, #{icon}, #{description}, #{category}, #{runtimeKind}, #{systemPrompt},
-                    #{modelProfileId}, #{skillKeysJson}, #{isDefault}, #{enabled}, #{createdAt}, #{updatedAt})
+                    #{modelProfileId}, #{skillKeysJson}, #{pluginKeysJson}, #{isDefault}, #{enabled}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(AgentProfileRow row);
@@ -51,8 +51,8 @@ public interface AgentProfileMapper {
     @Update("""
             UPDATE agent_profiles SET name = #{name}, icon = #{icon}, description = #{description},
                    category = #{category}, runtime_kind = #{runtimeKind}, system_prompt = #{systemPrompt}, model_profile_id = #{modelProfileId},
-                   skill_keys_json = #{skillKeysJson}, is_default = #{isDefault}, enabled = #{enabled},
-                   updated_at = #{updatedAt}
+                   skill_keys_json = #{skillKeysJson}, plugin_keys_json = #{pluginKeysJson},
+                   is_default = #{isDefault}, enabled = #{enabled}, updated_at = #{updatedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(AgentProfileRow row);

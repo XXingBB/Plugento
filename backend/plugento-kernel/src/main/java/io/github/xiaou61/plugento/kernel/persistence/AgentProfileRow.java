@@ -13,6 +13,7 @@ public class AgentProfileRow {
     public String systemPrompt;
     public Long modelProfileId;
     public String skillKeysJson;
+    public String pluginKeysJson;
     public Boolean isDefault;
     public Boolean enabled;
     public Instant createdAt;

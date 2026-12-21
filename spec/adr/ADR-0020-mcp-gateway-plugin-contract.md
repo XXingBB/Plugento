@@ -2,6 +2,7 @@
 
 - 状态：Proposed
 - 日期：2026-12-21
+- 进度：2026-12-21 已先行实现第 5 条 Agent 级工具范围（`plugin_keys_json`、运行时工具过滤与 `TOOL_NOT_ALLOWED` 二次校验、管理端「可用插件」向导/卡片）；网关接入包与清单 `mcp` 字段待 MCP 网关契约后实现。
 - 相关：[extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)、[extensions/extensions-and-slots.md](../extensions/extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[ADR-0001](ADR-0001-microkernel-slots-and-sdks.md)
 
 ## 背景

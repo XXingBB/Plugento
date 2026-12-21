@@ -54,6 +54,7 @@ export type Agent = {
   icon: string;
   category: string;
   skillKeys: string[];
+  pluginKeys?: string[] | null;
   protocol?: string | null;
   permissionMode?: string | null;
   sandboxMode?: string | null;

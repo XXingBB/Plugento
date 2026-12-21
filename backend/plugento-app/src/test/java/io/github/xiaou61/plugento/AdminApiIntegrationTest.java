@@ -191,6 +191,7 @@ class AdminApiIntegrationTest {
         profile.put("icon", "🧪");
         profile.put("category", "财务");
         profile.put("skillKeys", List.of("excel-reconcile"));
+        profile.put("pluginKeys", List.of("excel"));
         profile.put("isDefault", true);
         HttpResponse<String> createdProfile = send("POST", "/api/v1/agent-profiles", profile, adminToken);
         assertThat(createdProfile.statusCode()).isEqualTo(200);
@@ -199,10 +200,12 @@ class AdminApiIntegrationTest {
         assertThat(createdProfileJson.get("icon").asText()).isEqualTo("🧪");
         assertThat(createdProfileJson.get("category").asText()).isEqualTo("财务");
         assertThat(createdProfileJson.path("skillKeys").toString()).contains("excel-reconcile");
+        assertThat(createdProfileJson.path("pluginKeys").toString()).contains("excel");
         try {
             Map<String, Object> profilePatch = new LinkedHashMap<>();
             profilePatch.put("name", "测试助手-改");
             profilePatch.put("skillKeys", List.of("excel-reconcile", "meeting-minutes"));
+            profilePatch.put("pluginKeys", List.of());
             HttpResponse<String> patchedProfile = send("PATCH", "/api/v1/agent-profiles/" + profileId,
                     profilePatch, adminToken);
             assertThat(patchedProfile.statusCode()).isEqualTo(200);
@@ -210,6 +213,8 @@ class AdminApiIntegrationTest {
             assertThat(patchedProfileJson.get("name").asText()).isEqualTo("测试助手-改");
             assertThat(patchedProfileJson.path("skillKeys").toString())
                     .contains("excel-reconcile").contains("meeting-minutes");
+            assertThat(patchedProfileJson.path("pluginKeys").isArray()).isTrue();
+            assertThat(patchedProfileJson.path("pluginKeys").size()).isZero();
             HttpResponse<String> profiles = send("GET", "/api/v1/agent-profiles?page=1&size=50", null, adminToken);
             JsonNode profilePage = JSON.readTree(profiles.body());
             assertThat(profilePage.path("total").asLong()).isGreaterThanOrEqualTo(1);

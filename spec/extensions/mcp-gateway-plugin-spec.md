@@ -1,6 +1,6 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Draft（未实现；待 MCP 网关契约确定后转为 Active） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Draft（部分实现：§8 Agent 级工具范围已于 2026-12-21 实现；其余待 MCP 网关契约确定后转为 Active） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 > 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
 
 ## 0. 草案边界
@@ -156,7 +156,7 @@
 - 网关模式保存配置后触发工具清单缓存失效并重置对应 provider；不重建远端进程（网关托管）。
 - 审计：Plugento 侧继续通过现有确认链路、运行追踪与操作审计记录工具调用；网关侧重连接与上游调用日志；两边通过 `runId`/`toolCallId` 关联（待网关支持，见第 10 节）。
 
-## 8. Agent 级工具范围（按 Agent 绑定插件）
+## 8. Agent 级工具范围（按 Agent 绑定插件）〔已实现 2026-12-21〕
 
 **现状问题**：`ToolRegistry.listDescriptors()` 把全部已启用插件的工具交给模型；Agent 的 `skill_keys_json` 仅影响提示词，不限制工具。插件变多后，每个 Agent 都能看到所有插件工具。
 
@@ -165,7 +165,7 @@
 1. `agent_profiles` 新增可空列 `plugin_keys_json`（迁移，JSON 字符串数组），表示该 Agent 可用的插件 id：
    - `NULL`（未设置）：兼容 rc.1 行为，可见工作区全部已启用插件工具；
    - 数组（含 `[]`）：仅可见所列插件提供的工具，且插件必须已启用；`[]` 表示不授予任何插件工具。
-2. `skill_keys_json` 保持不变，仍只影响系统提示词；技能 `skills[].tools` 只做展示提示。
+2. `skill_keys_json` 保持不变，仍只影响系统提示词；技能 `skills[].tools` 只做展示提示（字段解析随网关插件清单一起实现）。
 3. 运行时：
    - `ChatService` 构造 `HarnessRequest.tools` 时按 Agent 的 `pluginKeys` 过滤 `ToolRegistry.listDescriptors()`；
    - `ToolGateway` 执行前按同一范围二次校验目标工具（防止模型伪造工具名），越权返回错误码 `TOOL_NOT_ALLOWED`；
@@ -198,5 +198,5 @@
 1. 网关 MVP 与内部契约定稿 → 回填第 10 节，本文转 Active；
 2. Plugento 新增 `GatewayMcpHost`（实现 `McpHost`/`ToolProvider` 适配，经网关拉取工具与调用），保留 `StdioMcpHost` 作为 `MCP_HOST` 的默认/兼容实现；
 3. 扩展清单校验支持 `mcp` 字段、安装时网关侧校验、插件卡片展示接入形态；
-4. 迁移与接口：`agent_profiles.plugin_keys_json`、运行时工具过滤 + `TOOL_NOT_ALLOWED` 二次校验、Agent 向导「可用插件」多选；
+4. ~~迁移与接口：`agent_profiles.plugin_keys_json`、运行时工具过滤 + `TOOL_NOT_ALLOWED` 二次校验、Agent 向导「可用插件」多选~~ 已于 2026-12-21 实现（`V20261221100000__agent_plugin_keys.sql`、`AgentProfileService`、`ChatService`、`ToolGatewayImpl`、管理端 Agent 向导/卡片）；`skills[].tools` 随网关清单实现；
 5. 新增卸载接口与管理端入口，更新 [docs/plugin-development.md](../../docs/plugin-development.md)、示例清单（excel 的网关版）与测试。

@@ -1,7 +1,7 @@
 # 06 · 扩展、槽位与 SDK
 
 > 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
-> 未来形态（草案，未实现）：MCP 网关接入下的插件接入包规范与 Agent 级工具范围见 [mcp-gateway-plugin-spec.md](mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)，Proposed）。
+> 后续形态（草案）：MCP 网关接入下的插件接入包规范见 [mcp-gateway-plugin-spec.md](mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)，Proposed）；其中 §8 Agent 级工具范围（`pluginKeys` 过滤与调用前校验）已于 2026-12-21 实现，其余待 MCP 网关落地。
 
 ## 1. 扩展类型
 

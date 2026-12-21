@@ -316,6 +316,7 @@ type AgentForm = {
   icon?: string;
   category?: string;
   skillKeys?: string[];
+  pluginKeys?: string[];
   isDefault?: boolean;
   enabled?: boolean;
   runtimeKind?: string;
@@ -664,6 +665,7 @@ function AgentIconUpload({
   );
 }
 
+const NO_PLUGINS: ExtensionView[] = [];
 const AGENT_WIZARD_STEPS = ['基本信息', '能力配置', '确认发布'];
 const AGENT_WIZARD_FIELDS: (keyof AgentForm)[][] = [
   ['icon', 'name', 'runtimeKind', 'category', 'description'],
@@ -678,6 +680,7 @@ function AgentWizardDrawer({
   token,
   externalRuntimes,
   agentSkills,
+  toolPlugins,
   skillName,
   onClose,
   onSave,
@@ -687,6 +690,7 @@ function AgentWizardDrawer({
   token: string | null;
   externalRuntimes: ExternalAgentView[];
   agentSkills: SkillAdminView[];
+  toolPlugins: ExtensionView[];
   skillName: (key: string) => string;
   onClose: () => void;
   onSave: (values: AgentForm) => Promise<void>;
@@ -705,6 +709,7 @@ function AgentWizardDrawer({
             icon: editingAgent.icon,
             category: editingAgent.category,
             skillKeys: editingAgent.skillKeys,
+            pluginKeys: editingAgent.pluginKeys ?? toolPlugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id),
             isDefault: editingAgent.isDefault,
             enabled: editingAgent.enabled,
             runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
@@ -715,11 +720,12 @@ function AgentWizardDrawer({
             icon: '🤖',
             category: '通用',
             skillKeys: [],
+            pluginKeys: toolPlugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id),
             enabled: true,
             isDefault: false,
             runtimeKind: 'NATIVE',
           },
-    [editingAgent],
+    [editingAgent, toolPlugins],
   );
   const [runtimeKind, setRuntimeKind] = useState(initialValues.runtimeKind ?? 'NATIVE');
 
@@ -779,7 +785,9 @@ function AgentWizardDrawer({
   const isNative = runtimeKind === 'NATIVE';
   const stepHint = [
     '设置图标、名称与运行底座，确定 Agent 的身份。',
-    isNative ? '选择需要组合的技能，并编写 Agent 的系统提示词。' : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词。',
+    isNative
+      ? '选择需要组合的技能与可用插件，并编写 Agent 的系统提示词。'
+      : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词。',
     editingAgent ? '确认需要修改的内容后保存。' : '确认以上信息后创建 Agent。',
   ][step];
 
@@ -879,6 +887,22 @@ function AgentWizardDrawer({
                 />
               </Form.Item>
               <Form.Item
+                name="pluginKeys"
+                label="可用插件"
+                extra="仅所选插件的工具可被该 Agent 调用；不选表示不授予任何插件工具"
+              >
+                <Select
+                  mode="multiple"
+                  allowClear
+                  optionFilterProp="label"
+                  placeholder="选择这个 Agent 可用的工具插件"
+                  options={toolPlugins.map((plugin) => ({
+                    value: plugin.id,
+                    label: `${plugin.name}${plugin.enabled ? '' : '（已停用）'}（${plugin.id}）`,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
                 name="systemPrompt"
                 label="系统提示词"
                 rules={[{ required: true, message: '请输入系统提示词' }]}
@@ -932,6 +956,20 @@ function AgentWizardDrawer({
                       </Space>
                     ) : (
                       <span className="plugento-muted">未绑定技能</span>
+                    )}
+                  </div>
+                  <div className="plugento-agent-wizard-summary-row">
+                    <span className="plugento-agent-wizard-summary-label">可用插件</span>
+                    {summary.pluginKeys && summary.pluginKeys.length > 0 ? (
+                      <Space wrap size={4}>
+                        {summary.pluginKeys.map((key) => (
+                          <Tag key={key} color="purple">
+                            {toolPlugins.find((plugin) => plugin.id === key)?.name ?? key}
+                          </Tag>
+                        ))}
+                      </Space>
+                    ) : (
+                      <span className="plugento-muted">未选择插件（不授予插件工具）</span>
                     )}
                   </div>
                   <div className="plugento-agent-wizard-summary-row">
@@ -1208,7 +1246,7 @@ export default function App() {
   }, [tab, token, reloadKey, message]);
 
   useEffect(() => {
-    if (tab !== 'extensions' || !token) return;
+    if ((tab !== 'extensions' && tab !== 'agents') || !token) return;
     let active = true;
     apiRequest<PageResult<ExtensionView>>('/api/v1/extensions?page=1&size=100', token)
       .then((page) => {
@@ -2505,6 +2543,22 @@ export default function App() {
                               <span className="plugento-muted">未绑定技能</span>
                             )}
                           </div>
+                          <div className="plugento-market-meta">
+                            <span className="plugento-market-label">可用插件</span>
+                            {agent.pluginKeys == null ? (
+                              <span className="plugento-muted">全部已启用插件</span>
+                            ) : agent.pluginKeys.length > 0 ? (
+                              <Space wrap size={4}>
+                                {agent.pluginKeys.map((key) => (
+                                  <Tag key={key} color="purple">
+                                    {pluginExtensions?.find((plugin) => plugin.id === key)?.name ?? key}
+                                  </Tag>
+                                ))}
+                              </Space>
+                            ) : (
+                              <span className="plugento-muted">未绑定插件</span>
+                            )}
+                          </div>
                           <div
                             className="plugento-market-prompt"
                             title={agent.runtimeKind && agent.runtimeKind !== 'NATIVE' ? `运行底座：${agent.runtimeKind}` : agent.systemPrompt}
@@ -3131,6 +3185,7 @@ export default function App() {
           token={token}
           externalRuntimes={externalRuntimes}
           agentSkills={agentSkills}
+          toolPlugins={pluginExtensions ?? NO_PLUGINS}
           skillName={skillName}
           onClose={() => {
             setAgentWizardOpen(false);

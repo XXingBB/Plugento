@@ -275,7 +275,12 @@ public class ChatService implements ChatApi {
                     ? String.valueOf(agentProfile.modelProfileId)
                     : null;
             String systemPrompt = contextProvider.buildSystemPrompt(basePrompt, skillPrompt, attachmentLines);
-            List<ToolDescriptor> tools = toolRegistry.listDescriptors();
+            List<String> allowedPlugins = agentProfile == null
+                    ? null
+                    : AgentProfileService.parsePluginKeys(agentProfile.pluginKeysJson);
+            List<ToolDescriptor> tools = toolRegistry.listDescriptors().stream()
+                    .filter(tool -> allowedPlugins == null || allowedPlugins.contains(tool.origin()))
+                    .toList();
             nativeRequest = new HarnessRequest(
                     String.valueOf(run.id),
                     String.valueOf(sessionId),

@@ -1,6 +1,6 @@
 # 02 · 领域与数据模型
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
 ## 1. 数据表总览（25 张 MySQL + 6 张 Gateway SQLite）
 
@@ -28,7 +28,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `extension_install_versions` | id, installation_id, version, manifest_json, package_path, active, installed_at | zip 安装版本归档与回滚（`package_path` 位于 `.versions` 下） |
 | `extension_configs` | id, installation_id, config_key, value_enc, is_secret, updated_at；唯一键 `(installation_id, config_key)` | 扩展配置；secret 字段加密存储 |
 | `capability_bindings` | id, workspace_id, slot, extension_id, config_json, priority, enabled, created_at | 槽位绑定记录（当前运行时以 `SlotRegistry` 为准并同步落库） |
-| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合 |
+| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`） |
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, created_at, updated_at | 会话；绑定 AgentProfile；`agent_kind` 记录创建时的运行底座；按 `updated_at DESC, id DESC` 排序 |
 | `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息 |

@@ -1,6 +1,6 @@
 # 04 · 前端与用户体验
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
 ## 1. 设计方向
 
@@ -93,7 +93,7 @@ frontend/
 
 | 页面 | 核心内容 | 组件要点 |
 | --- | --- | --- |
-| Agent 市场 | 工作区 Agent 卡片网格（默认/分类标签、描述、技能组合、提示词预览、编辑/设为默认/删除）；5 个官方模板卡片安装；新建/编辑为右侧抽屉三步向导：①基本信息（图标 emoji 或上传图片、名称、分类、运行底座、简介）→ ②能力配置（绑定技能多选、系统提示词；外部底座仅提示说明）→ ③确认发布（信息摘要、设为默认/启用），分步校验、可返回上一步 | `SectionHead` 区块标题 + 计数胶囊、`AgentIcon`、等高 `Card` 网格（底部操作对齐）、`Drawer` + `Steps` 分步表单、Upload 图标（≤1MB，magic 校验） |
+| Agent 市场 | 工作区 Agent 卡片网格（默认/分类标签、描述、技能组合、可用插件标签、提示词预览、编辑/设为默认/删除）；5 个官方模板卡片安装；新建/编辑为右侧抽屉三步向导：①基本信息（图标 emoji 或上传图片、名称、分类、运行底座、简介）→ ②能力配置（绑定技能多选、可用插件多选、系统提示词；外部底座仅提示说明）→ ③确认发布（信息摘要含可用插件、设为默认/启用），分步校验、可返回上一步 | `SectionHead` 区块标题 + 计数胶囊、`AgentIcon`、等高 `Card` 网格（底部操作对齐）、`Drawer` + `Steps` 分步表单、Upload 图标（≤1MB，magic 校验） |
 | 技能市场 | 工作区技能卡片（插件/自定义、启停、Key、说明与提示词预览、编辑/删除或只读提示）+ 统一分页条；5 个技能模板卡片（已安装/可安装、一键安装） | `SectionHead`、等高卡片网格、`plugento-card-pagination` 分页条（总数 + 每页条数 + 分页器）、`ModalForm` |
 | 模型配置 | 模型分页、新增/编辑/删除、默认标识、上下文窗口（tokens，默认 128000）、`hasApiKey`（密钥不回显）；新增/编辑模型弹窗的「模型」字段右侧有「获取模型」按钮：按当前 Base URL + API Key 调用后端 `POST /api/v1/llm-profiles/models`，在弹窗中搜索/点选模型并回填 | `ListPanel`（标题/提示/右侧「新增模型」）+ `PagedTable` + `ModalForm` + `LlmModelPickerField`（`ProFormDependency` + 选择弹窗）+ `ProFormDigit`（上下文窗口） |
 | 槽位绑定 | 14 个槽位按作用域分 2 组卡片展示：**Agent 运行能力**（HARNESS / CONTEXT / POLICY / TRIGGER，作用于自建 NATIVE Agent 的运行链路）与**平台基础设施**（MODEL_PROVIDER / TOOL_PROVIDER / MCP_HOST / CHANNEL / EXECUTOR / FILE_STORAGE / IDENTITY / EXTENSION_SOURCE / UI / TELEMETRY，全平台共用）；卡片显示说明、当前实现与「可切换 / 仅内置实现」标签，仅登记多个实现的槽位显示可点击的「切换为」选项按钮（当前项高亮禁用），单实现槽位只读；顶部提示切换对全平台生效、重启恢复默认实现，Agent 级配置在「Agent 市场」维护 | `SectionHead` 分组标题 + 作用域说明、等高 `Card`、可点击选项按钮（不使用拖拽） |

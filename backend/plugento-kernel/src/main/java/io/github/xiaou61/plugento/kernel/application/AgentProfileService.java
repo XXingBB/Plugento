@@ -130,6 +130,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.systemPrompt = input.systemPrompt() == null ? "" : input.systemPrompt();
         row.modelProfileId = input.modelProfileId();
         row.skillKeysJson = serializeSkillKeys(input.skillKeys());
+        row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
         row.isDefault = isDefault;
         row.enabled = input.enabled() == null || input.enabled();
         row.createdAt = now;
@@ -169,6 +170,9 @@ public class AgentProfileService implements AgentProfileApi {
             }
             if (input.skillKeys() != null) {
                 row.skillKeysJson = serializeSkillKeys(input.skillKeys());
+            }
+            if (input.pluginKeys() != null) {
+                row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
             }
             if (input.enabled() != null) {
                 row.enabled = input.enabled();
@@ -233,6 +237,55 @@ public class AgentProfileService implements AgentProfileApi {
         return Json.stringify(List.copyOf(unique));
     }
 
+    /**
+     * 解析 agent_profiles.plugin_keys_json：NULL/空 返回 null（兼容旧行为，可见全部已启用插件）；
+     * 非法 JSON 或非数组按空列表处理（fail-closed，不授予任何插件工具）。
+     */
+    public static List<String> parsePluginKeys(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode array = Json.mapper().readTree(json);
+            if (array == null || !array.isArray()) {
+                return List.of();
+            }
+            List<String> keys = new ArrayList<>();
+            for (JsonNode node : array) {
+                String key = node.asText();
+                if (key != null && !key.isBlank()) {
+                    keys.add(key);
+                }
+            }
+            return keys;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** null 表示兼容旧行为（不限制，序列化为 SQL NULL）；空列表序列化为 "[]"（不授予任何插件工具）。 */
+    private static String serializePluginKeys(List<String> pluginKeys) {
+        if (pluginKeys == null) {
+            return null;
+        }
+        Set<String> unique = new LinkedHashSet<>();
+        for (String key : pluginKeys) {
+            if (key != null && !key.isBlank()) {
+                unique.add(key.trim());
+            }
+        }
+        return Json.stringify(List.copyOf(unique));
+    }
+
+    /** 判断插件是否在该 Agent 的可用插件范围内：agentProfile 为空或 pluginKeys 为 null 时视为不限制。 */
+    public static boolean pluginAllowed(AgentProfileRow agentProfile, String pluginId) {
+        if (agentProfile == null) {
+            return true;
+        }
+        List<String> allowed = parsePluginKeys(agentProfile.pluginKeysJson);
+        return allowed == null || (pluginId != null && allowed.contains(pluginId));
+    }
+
     private static String normalizeIcon(String icon) {
         return icon == null || icon.isBlank() ? DEFAULT_ICON : icon.trim();
     }
@@ -266,6 +319,7 @@ public class AgentProfileService implements AgentProfileApi {
         map.put("systemPrompt", row.systemPrompt);
         map.put("modelProfileId", row.modelProfileId);
         map.put("skillKeys", parseSkillKeys(row.skillKeysJson));
+        map.put("pluginKeys", parsePluginKeys(row.pluginKeysJson));
         map.put("isDefault", Boolean.TRUE.equals(row.isDefault));
         map.put("enabled", Boolean.TRUE.equals(row.enabled));
         return map;
@@ -277,6 +331,7 @@ public class AgentProfileService implements AgentProfileApi {
                 row.icon == null || row.icon.isBlank() ? DEFAULT_ICON : row.icon,
                 row.category == null || row.category.isBlank() ? DEFAULT_CATEGORY : row.category,
                 parseSkillKeys(row.skillKeysJson),
-                row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind);
+                row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,
+                parsePluginKeys(row.pluginKeysJson));
     }
 }
