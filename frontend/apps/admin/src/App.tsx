@@ -1155,7 +1155,8 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [tab, setTab] = useState<Tab>('agents');
   const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
+const [reloadKey, setReloadKey] = useState(0);
+const [newWebhookToken, setNewWebhookToken] = useState<string | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [gatewayPluginOpen, setGatewayPluginOpen] = useState(false);
@@ -3166,7 +3167,7 @@ export default function App() {
                       token,
                       { method: 'POST', body: JSON.stringify({ ...values, sessionId: Number(values.sessionId) }) },
                     );
-                    message.success(`Webhook 已创建，token（仅显示一次）：${result.token}`, 10);
+                    setNewWebhookToken(result.token);
                     reload();
                     return true;
                   } catch (e) {
@@ -3192,6 +3193,21 @@ export default function App() {
               scroll={{ x: 1100 }}
             />
           </ListPanel>
+        )}
+
+        {newWebhookToken && (
+          <Modal
+            open
+            title="Webhook 已创建：请立即复制 token（仅显示一次）"
+            footer={<Button type="primary" onClick={() => setNewWebhookToken(null)}>我已保存 token</Button>}
+            onCancel={() => setNewWebhookToken(null)}
+            width={560}
+          >
+            <Typography.Paragraph copyable code style={{ wordBreak: 'break-all' }}>
+              {newWebhookToken}
+            </Typography.Paragraph>
+            <Typography.Text type="secondary">关闭后将无法再次查看，需删除重建才能获得新 token。</Typography.Text>
+          </Modal>
         )}
 
         {tab === 'usage' && (

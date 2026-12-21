@@ -121,8 +121,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         AuditChanges.record(snapshot(row), null);
     }
 
-    /** 公开入口：按 token 哈希查找并触发；token 原文不落库。 */
-    @Transactional
+    /** 公开入口：按 token 哈希查找并触发；token 原文不落库。不要包事务：startRun 需先看到已提交的 Run 行。 */
     @Override
     public WebhookTriggerRunResult trigger(String token, Map<String, Object> payload) {
         if (token == null || token.isBlank()) {
