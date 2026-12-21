@@ -24,8 +24,9 @@ def scaffold(plugin_id: str, target: Path, name: str | None = None,
              description: str | None = None, force: bool = False) -> Path:
     if not PLUGIN_ID.match(plugin_id):
         raise ValueError("plugin id 必须匹配 ^[a-z0-9][a-z0-9-]*$")
-    if (target / "plugin.json").exists() and not force:
-        raise FileExistsError("目标目录已存在插件：%s（使用 --force 覆盖）" % target)
+    has_contents = target.exists() and (not target.is_dir() or any(target.iterdir()))
+    if has_contents and not force:
+        raise FileExistsError("目标目录非空：%s（使用 --force 覆盖）" % target)
     template = _template_dir()
     if not template.is_dir():
         raise FileNotFoundError("找不到模板目录：%s" % template)
@@ -44,8 +45,13 @@ def scaffold(plugin_id: str, target: Path, name: str | None = None,
     manifest["description"] = description or "由 plugento_init 生成的工具插件"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     server = target / "server.py"
-    server.write_text(server.read_text(encoding="utf-8").replace('Plugin(name="my-plugin"', 'Plugin(name="%s"' % plugin_id),
-                      encoding="utf-8")
+    server_text = server.read_text(encoding="utf-8")
+    server_text = server_text.replace(
+        'sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sdk", "plugin-sdk-python"))',
+        "sys.path.insert(0, %s)" % json.dumps(str(Path(__file__).resolve().parent)),
+    )
+    server_text = server_text.replace('Plugin(name="my-plugin"', 'Plugin(name="%s"' % plugin_id)
+    server.write_text(server_text, encoding="utf-8")
     return target
 
 

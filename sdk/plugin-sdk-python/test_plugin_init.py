@@ -17,6 +17,7 @@ class PluginInitTest(unittest.TestCase):
             self.assertEqual(manifest["id"], "demo-plugin")
             self.assertEqual(manifest["name"], "演示插件")
             self.assertIn('Plugin(name="demo-plugin"', (out / "server.py").read_text(encoding="utf-8"))
+            self.assertIn(json.dumps(str(Path(__file__).resolve().parent)), (out / "server.py").read_text(encoding="utf-8"))
             self.assertTrue((out / "skills" / "example.md").is_file())
 
     def test_invalid_id(self):
@@ -28,6 +29,14 @@ class PluginInitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "demo-plugin"
             plugento_init.scaffold("demo-plugin", target)
+            with self.assertRaises(FileExistsError):
+                plugento_init.scaffold("demo-plugin", target)
+
+    def test_refuses_nonempty_unrelated_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "demo-plugin"
+            target.mkdir()
+            (target / "server.py").write_text("user content", encoding="utf-8")
             with self.assertRaises(FileExistsError):
                 plugento_init.scaffold("demo-plugin", target)
 
