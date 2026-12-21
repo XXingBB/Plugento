@@ -63,7 +63,7 @@
 | `UI` | 插件 UI 宿主 | `UiHost` | `builtin-ui-host` | — |
 
 - `SlotRegistry.register` 登记并设为 active；`offer` 只登记不改 active；`bind` 切换 active 并写 `capability_bindings`。
-- 管理端「槽位绑定」按 4 组中文卡片展示，支持拖拽/点击切换。
+- 管理端「槽位绑定」按作用域分 2 组展示：Agent 运行能力（HARNESS / CONTEXT / POLICY / TRIGGER）与平台基础设施（其余 10 个槽位）；仅登记多个实现的槽位可点击切换，单实现槽位只读展示（[ADR-0018](../adr/ADR-0018-slot-binding-page-scope-groups.md)）。
 
 ### 3.1 可选模块：外部 Agent 运行时（非槽位）
 

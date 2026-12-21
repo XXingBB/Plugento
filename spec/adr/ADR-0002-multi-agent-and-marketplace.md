@@ -1,6 +1,6 @@
 # ADR-0002 · 多 Agent、技能组合与市场
 
-- 状态：Accepted
+- 状态：Accepted（第 6 条槽位页交互由 ADR-0018 修订：按作用域分组、移除拖拽）
 - 日期：2026-12-19
 - 相关：[agents/agents-and-skills.md](../agents/agents-and-skills.md)
 

@@ -25,12 +25,12 @@ import {
   BarChartOutlined,
   Button,
   Card,
+  CheckOutlined,
   ClockCircleOutlined,
   Col,
   DEFAULT_PAGE_SIZE,
   DeploymentUnitOutlined,
   Descriptions,
-  DragOutlined,
   Drawer,
   EditOutlined,
   Empty,
@@ -340,7 +340,7 @@ const TAB_TITLES: Record<Tab, string> = {
 
 const TAB_SUBTITLES: Record<Tab, string> = {
   extensions: '安装、启停与配置插件，管理扩展的版本、日志和密钥',
-  slots: '通过拖拽为 14 个微内核槽位切换实现，全部能力皆可替换',
+  slots: '查看平台基础设施与 Agent 运行能力的实现绑定',
   models: '配置可用的模型服务与默认模型',
   gateway: '模型路由网关：Provider / Key、模型路由、客户端 Key 与实时流转图',
   agents: '管理多 Agent：每个 Agent 可组合多个技能并绑定到会话',
@@ -418,11 +418,28 @@ const EXTERNAL_SANDBOX_OPTIONS = [
 
 const AGENT_CATEGORIES = ['通用', '办公', '财务', '研发', '数据分析', '客服'];
 
-const SLOT_GROUPS: { title: string; slots: string[] }[] = [
-  { title: '执行内核', slots: ['HARNESS', 'EXECUTOR', 'CONTEXT', 'TRIGGER'] },
-  { title: '模型与工具', slots: ['MODEL_PROVIDER', 'TOOL_PROVIDER', 'MCP_HOST', 'CHANNEL'] },
-  { title: '存储与身份', slots: ['FILE_STORAGE', 'IDENTITY', 'EXTENSION_SOURCE', 'UI'] },
-  { title: '策略与观测', slots: ['POLICY', 'TELEMETRY'] },
+const SLOT_GROUPS: { title: string; hint: string; slots: string[] }[] = [
+  {
+    title: 'Agent 运行能力',
+    hint: '作用于自建（NATIVE）Agent 的运行链路',
+    slots: ['HARNESS', 'CONTEXT', 'POLICY', 'TRIGGER'],
+  },
+  {
+    title: '平台基础设施',
+    hint: '全平台共用一份实现，与具体 Agent 无关',
+    slots: [
+      'MODEL_PROVIDER',
+      'TOOL_PROVIDER',
+      'MCP_HOST',
+      'CHANNEL',
+      'EXECUTOR',
+      'FILE_STORAGE',
+      'IDENTITY',
+      'EXTENSION_SOURCE',
+      'UI',
+      'TELEMETRY',
+    ],
+  },
 ];
 
 const AUDIT_ACTION_OPTIONS = [
@@ -1050,8 +1067,6 @@ export default function App() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [slots, setSlots] = useState<SlotView[]>([]);
-  const [dragSlot, setDragSlot] = useState<string | null>(null);
-  const [dragOverSlot, setDragOverSlot] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentProfileView[]>([]);
   const [agentTemplates, setAgentTemplates] = useState<AgentTemplate[]>([]);
   const [agentSkills, setAgentSkills] = useState<SkillAdminView[]>([]);
@@ -2269,73 +2284,39 @@ export default function App() {
         )}
 
         {tab === 'slots' && (
-          <Flex vertical gap={20}>
+          <Flex vertical gap={24}>
             <Alert
               type="info"
               showIcon
-              message="将下方可选实现拖拽到卡片中的「当前绑定」区域即可切换槽位实现；绑定即时生效并记录到 capability_bindings。"
+              message="槽位决定平台使用哪套能力实现：只有登记了多个实现的槽位可在此切换，切换立即对全平台生效（重启服务后恢复默认实现）；Agent 的运行底座、技能与提示词在「Agent 市场」按 Agent 配置。"
             />
             {SLOT_GROUPS.map((group) => (
-              <div key={group.title}>
-                <SectionHead title={group.title} hint={`${group.slots.length} 个槽位`} />
+              <section key={group.title}>
+                <SectionHead title={group.title} hint={`${group.slots.length} 个槽位 · ${group.hint}`} />
                 <Row gutter={[16, 16]} align="stretch">
                   {slots
                     .filter((slot) => group.slots.includes(slot.slot))
                     .map((slot) => {
                       const current = slot.options.find((option) => option.extensionId === slot.currentExtensionId);
-                      const isOver = dragOverSlot === slot.slot;
+                      const switchable = slot.options.length > 1;
                       return (
                         <Col key={slot.slot} xs={24} lg={12} xl={8}>
-                          <Card
-                            size="small"
-                            className={`plugento-slot-card${isOver ? ' plugento-slot-card-over' : ''}`}
-                            onDragOver={(event) => {
-                              if (dragSlot === slot.slot) {
-                                event.preventDefault();
-                                event.dataTransfer.dropEffect = 'move';
-                                setDragOverSlot(slot.slot);
-                              }
-                            }}
-                            onDragLeave={() => {
-                              if (dragOverSlot === slot.slot) setDragOverSlot(null);
-                            }}
-                            onDrop={(event) => {
-                              event.preventDefault();
-                              setDragOverSlot(null);
-                              setDragSlot(null);
-                              try {
-                                const payload = JSON.parse(event.dataTransfer.getData('text/plain')) as {
-                                  slot?: string;
-                                  extensionId?: string;
-                                };
-                                if (
-                                  payload.slot === slot.slot &&
-                                  payload.extensionId &&
-                                  payload.extensionId !== slot.currentExtensionId
-                                ) {
-                                  void bindSlot(slot, payload.extensionId);
-                                } else if (payload.slot && payload.slot !== slot.slot) {
-                                  message.warning('请拖到对应的槽位卡片');
-                                }
-                              } catch {
-                                // 忽略无法解析的拖拽数据
-                              }
-                            }}
-                          >
+                          <Card size="small" className="plugento-slot-card">
                             <Flex vertical gap={10}>
                               <div>
                                 <Flex align="center" gap={8} wrap>
                                   <Typography.Text strong>{slot.label || slot.slot}</Typography.Text>
                                   <Tag>{slot.slot}</Tag>
+                                  <Tag color={switchable ? 'blue' : 'default'}>
+                                    {switchable ? '可切换' : '仅内置实现'}
+                                  </Tag>
                                 </Flex>
                                 <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 0' }}>
                                   {slot.description}
                                 </Typography.Paragraph>
                               </div>
-                              <div className="plugento-slot-dropzone">
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                  当前绑定
-                                </Typography.Text>
+                              <div className="plugento-slot-current">
+                                <span className="plugento-slot-label">当前实现</span>
                                 <Flex align="center" gap={8} wrap>
                                   <Tag color="blue">{current?.name ?? slot.currentExtensionId ?? '未绑定'}</Tag>
                                   {slot.currentExtensionId && (
@@ -2345,52 +2326,37 @@ export default function App() {
                                   )}
                                 </Flex>
                               </div>
-                              <div>
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                  可选实现（拖拽到卡片切换，也可点击）
-                                </Typography.Text>
-                                <Flex wrap gap={6} style={{ marginTop: 6 }}>
-                                  {slot.options.map((option) => {
-                                    const active = option.extensionId === slot.currentExtensionId;
-                                    return (
-                                      <Tooltip
-                                        key={option.extensionId}
-                                        title={active ? '当前已绑定' : '拖拽到当前绑定区域或点击切换'}
-                                      >
-                                        <div
-                                          draggable
+                              {switchable && (
+                                <div className="plugento-slot-switch">
+                                  <span className="plugento-slot-label">切换为</span>
+                                  <Flex wrap gap={6}>
+                                    {slot.options.map((option) => {
+                                      const active = option.extensionId === slot.currentExtensionId;
+                                      return (
+                                        <button
+                                          key={option.extensionId}
+                                          type="button"
+                                          disabled={active}
                                           className={`plugento-slot-option${active ? ' is-active' : ''}`}
-                                          onDragStart={(event) => {
-                                            event.dataTransfer.effectAllowed = 'move';
-                                            event.dataTransfer.setData(
-                                              'text/plain',
-                                              JSON.stringify({ slot: slot.slot, extensionId: option.extensionId }),
-                                            );
-                                            setDragSlot(slot.slot);
-                                          }}
-                                          onDragEnd={() => {
-                                            setDragSlot(null);
-                                            setDragOverSlot(null);
-                                          }}
                                           onClick={() => {
                                             if (!active) void bindSlot(slot, option.extensionId);
                                           }}
                                         >
-                                          <DragOutlined />
+                                          {active && <CheckOutlined />}
                                           <span>{option.name}</span>
-                                        </div>
-                                      </Tooltip>
-                                    );
-                                  })}
-                                </Flex>
-                              </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </Flex>
+                                </div>
+                              )}
                             </Flex>
                           </Card>
                         </Col>
                       );
                     })}
                 </Row>
-              </div>
+              </section>
             ))}
             {slots.length === 0 && <Empty description="暂无槽位信息" />}
           </Flex>

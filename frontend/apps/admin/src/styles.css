@@ -547,26 +547,27 @@
   background: #ffffff !important;
   border: 1px solid var(--pl-border) !important;
   box-shadow: var(--pl-shadow-card) !important;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.plugento-slot-card:hover {
-  border-color: #cbd5e1 !important;
-}
-
-.plugento-slot-card-over {
-  border-color: #60a5fa !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
-}
-
-.plugento-slot-dropzone {
+.plugento-slot-current,
+.plugento-slot-switch {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px dashed #bfdbfe;
   border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--pl-border-soft);
+}
+
+.plugento-slot-switch {
+  border: 1px dashed #bfdbfe;
   background: #f8fbff;
+}
+
+.plugento-slot-label {
+  color: #94a3b8;
+  font-size: 12px;
 }
 
 .plugento-slot-option {
@@ -578,20 +579,16 @@
   border-radius: 8px;
   background: #ffffff;
   color: #334155;
+  font: inherit;
   font-size: 12px;
-  cursor: grab;
-  user-select: none;
+  cursor: pointer;
   transition: all 0.15s ease;
 }
 
-.plugento-slot-option:hover {
+.plugento-slot-option:hover:not(:disabled) {
   border-color: #93c5fd;
   color: #1d4ed8;
   background: #f5f9ff;
-}
-
-.plugento-slot-option:active {
-  cursor: grabbing;
 }
 
 .plugento-slot-option.is-active {

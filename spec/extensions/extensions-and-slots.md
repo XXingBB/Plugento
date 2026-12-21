@@ -73,8 +73,8 @@
 
 - `SlotRegistry` 维护 14 个 `SlotType` 的已登记实现与 active 实现；`register` 登记并激活、`offer` 仅登记、`bind` 切换并写 `capability_bindings`。
 - `GET /api/v1/slots` 返回中文 `label/description/currentExtensionId/options`；`PUT /api/v1/slots/{slot}/binding {extensionId}` 校验实现类型后切换。审计 `slot.bind`。
-- 管理端拖拽或点击切换；14 槽位分组见 [frontend/ux.md](../frontend/ux.md#52-页面清单)。
-- 约束：同一时刻每槽位仅一个 active 实现；持久化后重启由启动装配恢复（当前 rc.1 以内存 `SlotRegistry` 为运行真值，绑定记录落库供展示/审计）。
+- 管理端按作用域分 2 组展示（Agent 运行能力 / 平台基础设施）；仅 `options > 1` 的槽位可点击切换，单实现槽位只读；分组见 [frontend/ux.md](../frontend/ux.md#52-页面清单)。
+- 约束：同一时刻每槽位仅一个 active 实现；当前 rc.1 以内存 `SlotRegistry` 为运行真值（全局、不分 workspace），`capability_bindings` 按 workspace 落库仅作展示/审计，重启不回读、恢复启动装配的默认实现。
 
 ## 7. SDK 与开发工具
 

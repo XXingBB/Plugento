@@ -5,7 +5,7 @@
 | 编号 | 标题 | 状态 | 日期 |
 | --- | --- | --- | --- |
 | [ADR-0001](ADR-0001-microkernel-slots-and-sdks.md) | 微内核 + 14 槽位 + 多语言 SDK | Accepted | 2026-12-18 |
-| [ADR-0002](ADR-0002-multi-agent-and-marketplace.md) | 多 Agent、技能组合与市场 | Accepted | 2026-12-19 |
+| [ADR-0002](ADR-0002-multi-agent-and-marketplace.md) | 多 Agent、技能组合与市场 | Accepted（槽位页交互见 ADR-0018） | 2026-12-19 |
 | [ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md) | 简约白蓝企业 UI 与自维护组件库（取代玻璃主题） | Accepted | 2026-12-19 |
 | [ADR-0004](ADR-0004-pagination-and-audit-center.md) | 统一分页与管理员操作审计中心 | Accepted | 2026-12-19 |
 | [ADR-0005](ADR-0005-agent-run-tracing-mvp.md) | Agent 运行追踪 MVP（MySQL + Redis Streams + OTLP） | Accepted | 2026-12-19 |
@@ -21,6 +21,7 @@
 | [ADR-0015](ADR-0015-model-routing-gateway-mvp.md) | 模型路由网关 MVP（Go + SQLite + 实时流转图） | Accepted | 2026-12-19 |
 | [ADR-0016](ADR-0016-embedded-gateway-admin-via-backend-proxy.md) | 网关管理页无感嵌入 Plugento 管理端（JWT + 后端代理注入内部 Token） | Accepted | 2026-12-19 |
 | [ADR-0017](ADR-0017-opaque-session-cookie-auth.md) | 服务端不透明会话 + HttpOnly Cookie 认证（取代 JWT localStorage） | Accepted | 2026-12-19 |
+| [ADR-0018](ADR-0018-slot-binding-page-scope-groups.md) | 槽位绑定页按作用域分组并移除拖拽（修订 ADR-0002 槽位交互） | Accepted | 2026-12-21 |
 
 ## 模板
 
