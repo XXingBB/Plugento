@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
+import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
@@ -30,11 +31,14 @@ public class WebhookTriggerService implements WebhookTriggerApi {
     private final WebhookTriggerMapper mapper;
     private final SessionMapper sessionMapper;
     private final ChatApi chatApi;
+    private final AuditLogApi auditLogApi;
 
-    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper, ChatApi chatApi) {
+    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper, ChatApi chatApi,
+            AuditLogApi auditLogApi) {
         this.mapper = mapper;
         this.sessionMapper = sessionMapper;
         this.chatApi = chatApi;
+        this.auditLogApi = auditLogApi;
     }
 
     @Override
@@ -136,13 +140,25 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         try {
             RunView run = chatApi.startRun(row.workspaceId, row.createdBy, row.sessionId, prompt, List.of(), null);
             mapper.markTriggered(row.id, Instant.now(), null, Instant.now());
+            recordFireAudit(row, true, null);
             return new WebhookTriggerRunResult(run.id(), run.status());
         } catch (RuntimeException e) {
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             mapper.markTriggered(row.id, Instant.now(), message.length() > 1000 ? message.substring(0, 1000) : message,
                     Instant.now());
+            recordFireAudit(row, false, message);
             throw e;
         }
+    }
+
+    /** 公开入口没有登录 principal，由服务层手动记录审计；不记录 URL token 原文。 */
+    private void recordFireAudit(WebhookTriggerRow row, boolean success, String errorMessage) {
+        auditLogApi.record(new AuditLogApi.AuditLogEntry(
+                row.workspaceId, row.createdBy, null, null, null,
+                "webhook-trigger.fire", "Webhook 触发器触发", "POST",
+                "/api/v1/triggers/webhook/{token}", "webhook-trigger", String.valueOf(row.id),
+                success ? 200 : 500, success, errorMessage,
+                null, null, null, null));
     }
 
     private WebhookTriggerView toView(WebhookTriggerRow row) {

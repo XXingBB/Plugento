@@ -62,6 +62,11 @@ class WebhookTriggerIntegrationTest {
             assertThat(fired.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(fired.body()).get("runId").asLong()).isPositive();
 
+            HttpResponse<String> fireLogs = send("GET",
+                    "/api/v1/admin/audit-logs?page=1&size=10&action=webhook-trigger.fire", null, token);
+            assertThat(fireLogs.statusCode()).isEqualTo(200);
+            assertThat(fireLogs.body()).contains("webhook-trigger.fire").doesNotContain(webhookToken);
+
             HttpResponse<String> missing = send("POST", "/api/v1/triggers/webhook/not-a-token", Map.of(), null);
             assertThat(missing.statusCode()).isEqualTo(404);
 
