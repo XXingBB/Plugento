@@ -62,7 +62,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **扩展包**：zip ≤20MB；解压前校验条目路径（拒绝绝对路径、`..`、符号链接/越界）；manifest `id` 与目录/安装目标匹配；技能 `file` 不得逃出插件目录；版本归档与回滚同样校验。
 - **Artifacts**：插件只能写 `PLUGENTO_ARTIFACT_DIR`；核心校验声明的文件位于该目录内才登记并下发。
 - **OTLP**：生产必须设置 `PLUGENTO_TRACE_OTLP_API_KEY`；缺失时接口不鉴权（仅适合本地）；建议在网关层再加限流/仅内网。
-- **插件进程**：`McpToolProvider` 子进程当前继承宿主环境变量并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；因此后端进程环境必须最小化（只放必要变量）、以低权限账号运行，并避免在插件代码中读取无关宿主变量。
+- **插件进程**：`StdioMcpHost.applySafeEnvironment` 只继承白名单变量（PATH/PATHEXT/SYSTEMROOT/SYSTEMDRIVE/WINDIR/COMSPEC/TEMP/TMP/TMPDIR/HOME/USERPROFILE/LANG/LC_ALL/LC_CTYPE/PYTHONIOENCODING）并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；其余宿主变量不继承（`PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 逗号名单可显式透传）。
 - **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、只挂载工作区到 `/workspace`、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
 - **SQL**：MyBatis 注解 Mapper 全部参数绑定，无字符串拼接；`TraceJdbc` 批量写入同样使用预编译参数。
 - **前端**：不保存 Token，会话通过同源 HttpOnly Cookie 自动携带（并清理旧版 localStorage 残留）；插件 iframe 使用 `sandbox="allow-scripts"` 且不注入宿主会话；`plugin-ui/v1` 消息校验来源与版本。

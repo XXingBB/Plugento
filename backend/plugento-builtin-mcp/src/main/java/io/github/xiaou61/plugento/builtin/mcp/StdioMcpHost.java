@@ -19,9 +19,12 @@ import io.modelcontextprotocol.spec.McpSchema;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.Deque;
@@ -36,6 +39,26 @@ public class StdioMcpHost implements McpHost {
 
     private static final Logger log = LoggerFactory.getLogger(StdioMcpHost.class);
     private static final int MAX_LOG_LINES = 200;
+    private static final Set<String> SAFE_ENV_KEYS = Set.of(
+            "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+            "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONIOENCODING");
+
+    /** 只让插件子进程继承运行时必需的环境变量 + 插件 manifest 显式声明的 env，避免宿主密钥泄漏。 */
+    static void applySafeEnvironment(ProcessBuilder builder, Map<String, String> explicitEnv) {
+        Map<String, String> inherited = new HashMap<>(builder.environment());
+        builder.environment().clear();
+        String passthrough = System.getenv().getOrDefault("PLUGENTO_PLUGIN_ENV_PASSTHROUGH", "");
+        Set<String> extra = Set.of(passthrough.isBlank() ? new String[0] : passthrough.split(","));
+        for (Map.Entry<String, String> entry : inherited.entrySet()) {
+            String upper = entry.getKey().toUpperCase(Locale.ROOT);
+            if (SAFE_ENV_KEYS.contains(upper) || extra.contains(entry.getKey())) {
+                builder.environment().put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (explicitEnv != null) {
+            builder.environment().putAll(explicitEnv);
+        }
+    }
 
     private final Map<String, Deque<String>> logs = new ConcurrentHashMap<>();
     private final Map<String, Boolean> connected = new ConcurrentHashMap<>();
@@ -99,6 +122,7 @@ public class StdioMcpHost implements McpHost {
                     if (workDir != null) {
                         builder.directory(workDir.toFile());
                     }
+                    applySafeEnvironment(builder, spec.env());
                     return builder;
                 }
             };
