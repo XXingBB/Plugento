@@ -203,7 +203,7 @@
 - **安装网关插件**：上传的 zip 只包含 `plugin.json` + `skills/`（+ 可选 `README.md`），不再携带 `server.py`/依赖；安装时校验清单，并通过网关确认 `serverRef` 存在、白名单工具均在 `tools/list` 中。校验失败直接返回错误、不写入安装记录。后续可支持从网关目录直接选择生成插件清单。
 - **启停**：只切换本工作区 `extension_installations.enabled` 与 `ToolRegistry` 可见性，不启停网关进程；MCP Server 本身启停与健康归网关管理。
 - **版本与回滚**：`extension_install_versions` 归档插件清单与技能（不含网关 server 版本）；网关 server 版本由网关侧独立管理。插件卡片分别展示「插件版本」与「网关 server 状态 / 工具数」。
-- **卸载（新增）**：`DELETE /api/v1/extensions/{id}`，仅允许非内置、非目录扫描加载的插件（即管理端安装或网关接入的插件）；移除安装记录与版本归档、从 `ToolRegistry` 注销、审计动作 `extension.uninstall`；不删除网关中的 MCP Server。
+- **卸载（新增）**：`DELETE /api/v1/extensions/{id}`，仅允许非内置、非目录扫描加载的插件（即管理端安装或网关接入的插件）；按 extensionId 移除所有 workspace 的安装记录与版本归档（运行态共享）、从 `ToolRegistry` 注销、审计动作 `extension.uninstall`；不删除网关中的 MCP Server。
 - **兼容**：存量 zip/stdio 插件继续可用；管理端插件页（ADR-0019）的卡片结构不变，仅增加接入形态标签与网关状态。
 
 ## 10. 网关对接契约（已定与待定）
@@ -249,7 +249,7 @@
   - 运行时：`kernel-api` 新增 `McpGatewayClient` / `McpGatewayCallRequest` / `McpArtifactStagingApi` / `ToolInvocationContext`；`GatewayMcpToolProvider` 缓存网关 `tools/list`、按白名单过滤并加 `{pluginId}__` 前缀、调用透传 `workspaceId/sessionId/runId/toolCallId`；`ToolProvider.invoke(name, args, context)` 默认方法保持旧实现兼容；`plugento-web` 提供 `HttpMcpGatewayClient`（仅 `plugento.mcp-gateway.enabled=true` 时装配）。
   - 安装/回滚：`ExtensionInstallService` 经网关校验 `serverRef` 存在且白名单工具齐全，失败不落安装记录；`ExtensionView` 增加 `serverRef`，管理端插件卡片展示「网关接入 · serverRef / 本地进程」标签。
   - 产物回调：`POST /api/v1/internal/mcp-gateway/artifacts`（multipart，Bearer `PLUGENTO_MCP_GATEWAY_TOKEN`，`AuthFilter` 放行该路径）→ `McpArtifactStagingService` 校验 Run 归属与大小（`plugento.mcp-gateway.max-artifact-mb`，默认 20MB）写入 `artifacts/gateway-<runId>/`，`ArtifactCollector` 收集后清理暂存文件；审计 `mcp-gateway.artifact`。
-  - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；删除 `extension_configs` / `extension_install_versions` / `extension_installations` 记录，`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
+  - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；按 extensionId 删除所有 workspace 的 `extension_configs` / `extension_install_versions` / `extension_installations` 记录（运行态共享），`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`，同 id 的目录插件重新加载；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
   - 测试：`ExtensionManagerMcpTest`、`GatewayMcpToolProviderTest`、`McpArtifactStagingServiceTest`、`McpGatewayAdminProxyIntegrationTest`；`application.yml` 上调 multipart 上限（25MB/30MB）。
 - **P2 SSE 实时流转图（2026-12-21 已实现）**：
   - 网关：新增 `internal/hub` 事件总线（最近 80 条环形缓冲、慢客户端丢弃）与 `GET /admin/api/stream` SSE（Bearer 内部 Token、15s 心跳）；`handleToolsCall` 在开始时发布 `call.started`、成功发布 `call.completed`（含 `durationMs`/`artifacts`）、失败发布 `call.failed`（含 `error`/`durationMs`），事件携带 `id/serverRef/serverName/toolName/workspaceId/runId/toolCallId`；`overview` 增加 `activeCalls`。
