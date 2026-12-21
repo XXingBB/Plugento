@@ -35,6 +35,8 @@ import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.FileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.FileRow;
+import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
+import io.github.xiaou61.plugento.kernel.persistence.LlmProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.MessageMapper;
 import io.github.xiaou61.plugento.kernel.persistence.MessageRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
@@ -95,6 +97,7 @@ public class ChatService implements ChatApi {
     private final AgentProfileMapper agentProfileMapper;
     private final ConfirmationGate confirmationGate;
     private final ContextBuilder contextBuilder;
+    private final LlmProfileMapper llmProfileMapper;
     private final RunEventHub runEventHub;
     private final List<AgentExecutionPort> executionPorts;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -113,6 +116,7 @@ public class ChatService implements ChatApi {
             AgentProfileMapper agentProfileMapper,
             ConfirmationGate confirmationGate,
             ContextBuilder contextBuilder,
+            LlmProfileMapper llmProfileMapper,
             RunEventHub runEventHub,
             List<AgentExecutionPort> executionPorts) {
         this.sessionMapper = sessionMapper;
@@ -129,6 +133,7 @@ public class ChatService implements ChatApi {
         this.agentProfileMapper = agentProfileMapper;
         this.confirmationGate = confirmationGate;
         this.contextBuilder = contextBuilder;
+        this.llmProfileMapper = llmProfileMapper;
         this.runEventHub = runEventHub;
         this.executionPorts = executionPorts == null ? List.of() : List.copyOf(executionPorts);
     }
@@ -251,6 +256,7 @@ public class ChatService implements ChatApi {
         activeRuns.put(run.id, active);
 
         List<ChatMessage> history = contextBuilder.toChatMessages(messageMapper.listBySession(sessionId));
+        history = ContextWindowTrimmer.trim(history, resolveContextWindow(workspaceId, agentProfile));
         String traceId = TraceIds.traceId(run.id);
         active.workspaceId = workspaceId;
         active.sessionId = sessionId;
@@ -680,6 +686,18 @@ public class ChatService implements ChatApi {
 
     private static boolean isTerminal(String status) {
         return "COMPLETED".equals(status) || "FAILED".equals(status) || "CANCELLED".equals(status);
+    }
+
+    private int resolveContextWindow(long workspaceId, AgentProfileRow agentProfile) {
+        LlmProfileRow profile = null;
+        if (agentProfile != null && agentProfile.modelProfileId != null) {
+            profile = llmProfileMapper.findByIdAndWorkspace(agentProfile.modelProfileId, workspaceId).orElse(null);
+        }
+        if (profile == null) {
+            profile = llmProfileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
+        }
+        return profile == null || profile.contextWindow == null
+                ? ContextWindowTrimmer.DEFAULT_CONTEXT_WINDOW : profile.contextWindow;
     }
 
     private SessionView toView(SessionRow row) {
