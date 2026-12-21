@@ -138,7 +138,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 7. 当前测试与交付缺口
 
-- 压测脚本、性能基线与 SLO 未建立（计划见 `.agent/topics/agent-run-tracing.md` 第 6 节）。
+- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
 - 前端缺少自动化单测/E2E 脚本入库（当前以构建检查 + 部署后浏览器自测为主）。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志尚无自动归档/清理策略。
