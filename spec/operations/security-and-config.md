@@ -87,6 +87,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_FILES_DIR` | `data/files` | 上传/图标文件目录 |
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
+| `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |
