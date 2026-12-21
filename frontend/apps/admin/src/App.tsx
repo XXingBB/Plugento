@@ -65,6 +65,8 @@ import {
   Space,
   Spin,
   StarOutlined,
+  Steps,
+  Switch,
   Tabs,
   Tag,
   TeamOutlined,
@@ -639,6 +641,298 @@ function AgentIconUpload({
   );
 }
 
+const AGENT_WIZARD_STEPS = ['基本信息', '能力配置', '确认发布'];
+const AGENT_WIZARD_FIELDS: (keyof AgentForm)[][] = [
+  ['icon', 'name', 'runtimeKind', 'category', 'description'],
+  ['skillKeys', 'systemPrompt'],
+  ['isDefault', 'enabled'],
+];
+
+/** 新建/编辑 Agent 的右侧抽屉向导：基本信息 → 能力配置 → 确认发布。 */
+function AgentWizardDrawer({
+  open,
+  editingAgent,
+  token,
+  externalRuntimes,
+  agentSkills,
+  skillName,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  editingAgent: AgentProfileView | null;
+  token: string | null;
+  externalRuntimes: ExternalAgentView[];
+  agentSkills: SkillAdminView[];
+  skillName: (key: string) => string;
+  onClose: () => void;
+  onSave: (values: AgentForm) => Promise<void>;
+}) {
+  const { message } = AntApp.useApp();
+  const [form] = Form.useForm<AgentForm>();
+  const [step, setStep] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const initialValues: AgentForm = useMemo(
+    () =>
+      editingAgent
+        ? {
+            name: editingAgent.name,
+            description: editingAgent.description,
+            systemPrompt: editingAgent.systemPrompt,
+            icon: editingAgent.icon,
+            category: editingAgent.category,
+            skillKeys: editingAgent.skillKeys,
+            isDefault: editingAgent.isDefault,
+            enabled: editingAgent.enabled,
+            runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
+          }
+        : {
+            name: '',
+            systemPrompt: '',
+            icon: '🤖',
+            category: '通用',
+            skillKeys: [],
+            enabled: true,
+            isDefault: false,
+            runtimeKind: 'NATIVE',
+          },
+    [editingAgent],
+  );
+  const [runtimeKind, setRuntimeKind] = useState(initialValues.runtimeKind ?? 'NATIVE');
+
+  const runtimeOptions = useMemo(
+    () => [
+      { value: 'NATIVE', label: '自建（Plugento 内置 Harness）' },
+      ...externalRuntimes
+        .filter((base) => base.enabled)
+        .map((base) => ({ value: base.runtimeKey, label: `${base.name}（Docker 云端）` })),
+      ...(editingAgent?.runtimeKind &&
+      editingAgent.runtimeKind !== 'NATIVE' &&
+      !externalRuntimes.some((base) => base.enabled && base.runtimeKey === editingAgent.runtimeKind)
+        ? [{ value: editingAgent.runtimeKind, label: `${editingAgent.runtimeKind}（未启用）` }]
+        : []),
+    ],
+    [externalRuntimes, editingAgent],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setStep(0);
+    setSaving(false);
+    setRuntimeKind(initialValues.runtimeKind ?? 'NATIVE');
+    form.resetFields();
+  }, [open, form, initialValues]);
+
+  async function goNext() {
+    const fields = step === 1 && runtimeKind !== 'NATIVE' ? [] : AGENT_WIZARD_FIELDS[step];
+    if (fields.length > 0) {
+      try {
+        await form.validateFields(fields);
+      } catch {
+        return;
+      }
+    }
+    setStep(step + 1);
+  }
+
+  async function submit() {
+    try {
+      const fields =
+        runtimeKind === 'NATIVE' ? [...AGENT_WIZARD_FIELDS[0], ...AGENT_WIZARD_FIELDS[1]] : AGENT_WIZARD_FIELDS[0];
+      await form.validateFields(fields);
+      setSaving(true);
+      const values = form.getFieldsValue(true) as AgentForm;
+      await onSave({ ...values, systemPrompt: values.systemPrompt ?? '' });
+      message.success(editingAgent ? 'Agent 已更新' : 'Agent 已创建');
+      onClose();
+    } catch (e) {
+      if (e instanceof Error) message.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const summary = step === 2 ? (form.getFieldsValue() as AgentForm) : null;
+  const isNative = runtimeKind === 'NATIVE';
+  const stepHint = [
+    '设置图标、名称与运行底座，确定 Agent 的身份。',
+    isNative ? '选择需要组合的技能，并编写 Agent 的系统提示词。' : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词。',
+    editingAgent ? '确认需要修改的内容后保存。' : '确认以上信息后创建 Agent。',
+  ][step];
+
+  return (
+    <Drawer
+      open={open}
+      title={editingAgent ? '编辑 Agent' : '新建 Agent'}
+      width={640}
+      onClose={onClose}
+      destroyOnHidden
+      footer={
+        <Flex justify="flex-end" gap={8}>
+          <Button onClick={onClose} disabled={saving}>
+            取消
+          </Button>
+          {step > 0 && (
+            <Button onClick={() => setStep(step - 1)} disabled={saving}>
+              上一步
+            </Button>
+          )}
+          {step < 2 ? (
+            <Button type="primary" onClick={() => void goNext()}>
+              下一步
+            </Button>
+          ) : (
+            <Button type="primary" loading={saving} onClick={() => void submit()}>
+              {editingAgent ? '保存修改' : '创建 Agent'}
+            </Button>
+          )}
+        </Flex>
+      }
+    >
+      <Steps
+        current={step}
+        size="small"
+        className="plugento-agent-wizard-steps"
+        items={AGENT_WIZARD_STEPS.map((title) => ({ title }))}
+        onChange={(next) => {
+          if (next < step) setStep(next);
+        }}
+      />
+      <Typography.Text type="secondary" className="plugento-agent-wizard-hint">
+        {stepHint}
+      </Typography.Text>
+      <Form<AgentForm>
+        form={form}
+        layout="vertical"
+        initialValues={initialValues}
+        className="plugento-agent-wizard"
+        onValuesChange={(changed) => {
+          if ('runtimeKind' in changed) setRuntimeKind(changed.runtimeKind ?? 'NATIVE');
+        }}
+      >
+        <div hidden={step !== 0}>
+          <Form.Item name="icon" label="图标">
+            <AgentIconUpload token={token} />
+          </Form.Item>
+          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入 Agent 名称' }]}>
+            <Input placeholder="例如：研发助手" />
+          </Form.Item>
+          <Flex gap={16} wrap>
+            <Form.Item
+              name="category"
+              label="分类"
+              style={{ flex: 1, minWidth: 180 }}
+              rules={[{ required: true, message: '请选择分类' }]}
+            >
+              <Select options={AGENT_CATEGORIES.map((category) => ({ value: category, label: category }))} />
+            </Form.Item>
+            <Form.Item
+              name="runtimeKind"
+              label="运行底座"
+              style={{ flex: 1, minWidth: 240 }}
+              rules={[{ required: true, message: '请选择运行底座' }]}
+            >
+              <Select options={runtimeOptions} />
+            </Form.Item>
+          </Flex>
+          <Form.Item name="description" label="简介">
+            <Input.TextArea rows={3} placeholder="一句话说明这个 Agent 的用途（可选）" />
+          </Form.Item>
+        </div>
+
+        <div hidden={step !== 1}>
+          {isNative ? (
+            <>
+              <Form.Item name="skillKeys" label="组合技能">
+                <Select
+                  mode="multiple"
+                  allowClear
+                  optionFilterProp="label"
+                  placeholder="选择这个 Agent 可用的技能（可选）"
+                  options={agentSkills.map((skill) => ({
+                    value: skill.key,
+                    label: `${skill.name}（${skill.key}）`,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
+                name="systemPrompt"
+                label="系统提示词"
+                rules={[{ required: true, message: '请输入系统提示词' }]}
+              >
+                <Input.TextArea rows={7} placeholder="描述这个 Agent 的角色、能力边界与回复风格" />
+              </Form.Item>
+            </>
+          ) : (
+            <Alert
+              type="info"
+              showIcon
+              message="外部运行底座：该 Agent 将在 Docker 云端沙箱中运行对应底座，不使用技能组合与系统提示词。"
+            />
+          )}
+        </div>
+
+        <div hidden={step !== 2}>
+          {summary && (
+            <div className="plugento-agent-wizard-summary">
+              <Flex align="center" gap={12}>
+                <AgentIcon icon={summary.icon} size={44} />
+                <div style={{ minWidth: 0 }}>
+                  <Typography.Text strong style={{ fontSize: 15 }}>
+                    {summary.name}
+                  </Typography.Text>
+                  <div style={{ marginTop: 4 }}>
+                    <Space size={6} wrap>
+                      <Tag>{summary.category}</Tag>
+                      <Tag color={isNative ? 'blue' : 'purple'}>
+                        {runtimeOptions.find((option) => option.value === summary.runtimeKind)?.label ??
+                          summary.runtimeKind}
+                      </Tag>
+                    </Space>
+                  </div>
+                </div>
+              </Flex>
+              {summary.description && (
+                <Typography.Paragraph style={{ margin: '12px 0 0' }}>{summary.description}</Typography.Paragraph>
+              )}
+              {isNative && (
+                <>
+                  <div className="plugento-agent-wizard-summary-row">
+                    <span className="plugento-agent-wizard-summary-label">技能组合</span>
+                    {summary.skillKeys && summary.skillKeys.length > 0 ? (
+                      <Space wrap size={4}>
+                        {summary.skillKeys.map((key) => (
+                          <Tag key={key} color="cyan">
+                            {skillName(key)}
+                          </Tag>
+                        ))}
+                      </Space>
+                    ) : (
+                      <span className="plugento-muted">未绑定技能</span>
+                    )}
+                  </div>
+                  <div className="plugento-agent-wizard-summary-row">
+                    <span className="plugento-agent-wizard-summary-label">系统提示词</span>
+                    <div className="plugento-agent-wizard-prompt">{summary.systemPrompt}</div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <Flex gap={24}>
+            <Form.Item name="isDefault" label="设为默认 Agent" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </Flex>
+        </div>
+      </Form>
+    </Drawer>
+  );
+}
+
 function LlmModelPickerField({ token }: { token: string | null }) {
   const form = Form.useFormInstance();
   const { message } = AntApp.useApp();
@@ -761,7 +1055,7 @@ export default function App() {
   const [agents, setAgents] = useState<AgentProfileView[]>([]);
   const [agentTemplates, setAgentTemplates] = useState<AgentTemplate[]>([]);
   const [agentSkills, setAgentSkills] = useState<SkillAdminView[]>([]);
-  const [agentModalOpen, setAgentModalOpen] = useState(false);
+  const [agentWizardOpen, setAgentWizardOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfileView | null>(null);
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([]);
   const [skillPageData, setSkillPageData] = useState<PageResult<SkillAdminView> | null>(null);
@@ -2179,7 +2473,7 @@ export default function App() {
                     icon={<PlusOutlined />}
                     onClick={() => {
                       setEditingAgent(null);
-                      setAgentModalOpen(true);
+                      setAgentWizardOpen(true);
                     }}
                   >
                     新建 Agent
@@ -2246,7 +2540,7 @@ export default function App() {
                                 icon={<EditOutlined />}
                                 onClick={() => {
                                   setEditingAgent(agent);
-                                  setAgentModalOpen(true);
+                                  setAgentWizardOpen(true);
                                 }}
                               >
                                 编辑
@@ -2850,105 +3144,20 @@ export default function App() {
           <ProFormSwitch name="enabled" label="启用" />
         </ModalForm>
 
-        <ModalForm<AgentForm>
+        <AgentWizardDrawer
           key={editingAgent?.id ?? 'new-agent'}
-          title={editingAgent ? '编辑 Agent' : '新建 Agent'}
-          width={620}
-          open={agentModalOpen}
-          onOpenChange={(open) => {
-            setAgentModalOpen(open);
-            if (!open) setEditingAgent(null);
+          open={agentWizardOpen}
+          editingAgent={editingAgent}
+          token={token}
+          externalRuntimes={externalRuntimes}
+          agentSkills={agentSkills}
+          skillName={skillName}
+          onClose={() => {
+            setAgentWizardOpen(false);
+            setEditingAgent(null);
           }}
-          initialValues={
-            editingAgent
-              ? {
-                  name: editingAgent.name,
-                  description: editingAgent.description,
-                  systemPrompt: editingAgent.systemPrompt,
-                  icon: editingAgent.icon,
-                  category: editingAgent.category,
-                  skillKeys: editingAgent.skillKeys,
-                  isDefault: editingAgent.isDefault,
-                  enabled: editingAgent.enabled,
-                  runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
-                }
-              : { icon: '🤖', category: '通用', skillKeys: [], enabled: true, isDefault: false, runtimeKind: 'NATIVE' }
-          }
-          onFinish={async (values) => {
-            try {
-              await saveAgent(values);
-              message.success(editingAgent ? 'Agent 已更新' : 'Agent 已创建');
-              setAgentModalOpen(false);
-              setEditingAgent(null);
-              return true;
-            } catch (e) {
-              message.error(e instanceof Error ? e.message : '保存失败');
-              return false;
-            }
-          }}
-        >
-          <Form.Item name="icon" label="图标">
-            <AgentIconUpload token={token} />
-          </Form.Item>
-          <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入 Agent 名称' }]} />
-          <ProFormSelect
-            name="runtimeKind"
-            label="运行底座"
-            options={[
-              { value: 'NATIVE', label: '自建（Plugento 内置 Harness）' },
-              ...externalRuntimes
-                .filter((base) => base.enabled)
-                .map((base) => ({ value: base.runtimeKey, label: `${base.name}（Docker 云端）` })),
-              ...(editingAgent?.runtimeKind &&
-              editingAgent.runtimeKind !== 'NATIVE' &&
-              !externalRuntimes.some((base) => base.enabled && base.runtimeKey === editingAgent.runtimeKind)
-                ? [{ value: editingAgent.runtimeKind, label: `${editingAgent.runtimeKind}（未启用）` }]
-                : []),
-            ]}
-            rules={[{ required: true, message: '请选择运行底座' }]}
-          />
-          <ProFormSelect
-            name="category"
-            label="分类"
-            options={AGENT_CATEGORIES.map((category) => ({ value: category, label: category }))}
-            rules={[{ required: true, message: '请选择分类' }]}
-          />
-          <ProFormText name="description" label="简介" />
-          <ProFormDependency name={['runtimeKind']}>
-            {({ runtimeKind }) =>
-              runtimeKind && runtimeKind !== 'NATIVE' ? (
-                <Alert
-                  type="info"
-                  showIcon
-                  message="外部运行底座：该 Agent 将在 Docker 云端沙箱中运行对应底座，不使用模型配置、技能组合与系统提示词。"
-                  style={{ marginBottom: 16 }}
-                />
-              ) : (
-                <>
-                  <ProFormSelect
-                    name="skillKeys"
-                    label="组合技能"
-                    options={agentSkills.map((skill) => ({
-                      value: skill.key,
-                      label: `${skill.name}（${skill.key}）`,
-                    }))}
-                    fieldProps={{ mode: 'multiple', optionFilterProp: 'label' }}
-                  />
-                  <ProFormTextArea
-                    name="systemPrompt"
-                    label="系统提示词"
-                    fieldProps={{ rows: 5 }}
-                    rules={[{ required: true, message: '请输入系统提示词' }]}
-                  />
-                </>
-              )
-            }
-          </ProFormDependency>
-          <Flex gap={24}>
-            <ProFormSwitch name="isDefault" label="设为默认 Agent" />
-            <ProFormSwitch name="enabled" label="启用" />
-          </Flex>
-        </ModalForm>
+          onSave={saveAgent}
+        />
 
         <ModalForm<ExternalAgentForm>
           key={editingRuntime?.id ?? 'new-external-runtime'}

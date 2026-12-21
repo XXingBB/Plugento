@@ -698,3 +698,49 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Agent 新建/编辑抽屉：三步向导 */
+.plugento-agent-wizard-steps {
+  margin-bottom: 16px;
+}
+
+.plugento-agent-wizard-hint {
+  display: block;
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+
+.plugento-agent-wizard .ant-form-item {
+  margin-bottom: 18px;
+}
+
+.plugento-agent-wizard-summary {
+  padding: 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+  background: #f8fafc;
+}
+
+.plugento-agent-wizard-summary-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pl-border-soft);
+}
+
+.plugento-agent-wizard-summary-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.plugento-agent-wizard-prompt {
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--pl-ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
