@@ -25,6 +25,9 @@ plugento:
     session-max-ttl: ${PLUGENTO_AUTH_SESSION_MAX_TTL:7d}
   security:
     secret-key: ${PLUGENTO_SECRET_KEY:}
+  audit-log:
+    retention-days: ${PLUGENTO_AUDIT_LOG_RETENTION_DAYS:0}
+    cleanup-interval-minutes: ${PLUGENTO_AUDIT_LOG_CLEANUP_INTERVAL_MINUTES:60}
   files:
     dir: ${PLUGENTO_FILES_DIR:data/files}
     artifacts-dir: ${PLUGENTO_ARTIFACTS_DIR:data/artifacts}

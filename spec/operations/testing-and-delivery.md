@@ -9,6 +9,7 @@
 | 模块 | 测试 | 覆盖 |
 | --- | --- | --- |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
+| `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库 |
 | `plugento-builtin-harness` | `AcpHarnessEngineTest` | ACP 外部 Harness 适配 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
