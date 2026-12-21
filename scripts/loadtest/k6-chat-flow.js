@@ -3,8 +3,11 @@ import { check, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
-const USERNAME = __ENV.LOADTEST_USERNAME || 'admin';
-const PASSWORD = __ENV.LOADTEST_PASSWORD || 'plugento-dev';
+const USERNAME = __ENV.LOADTEST_USERNAME;
+const PASSWORD = __ENV.LOADTEST_PASSWORD;
+if (!USERNAME || !PASSWORD) {
+  throw new Error('LOADTEST_USERNAME and LOADTEST_PASSWORD environment variables are required');
+}
 
 const runStart = new Trend('run_start_duration', true);
 const flowFail = new Rate('chat_flow_fail_rate');
@@ -38,6 +41,7 @@ export default function chatFlow() {
   });
   if (!check(session, { 'session 200': (r) => r.status === 200 })) {
     flowFail.add(1);
+    sleep(1);
     return;
   }
   const sessionId = JSON.parse(session.body).id;
