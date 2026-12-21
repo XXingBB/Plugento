@@ -1,6 +1,6 @@
 # 08 · 安全与配置
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
 ## 1. 公开仓库红线（最高优先级）
 
@@ -148,13 +148,32 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 
 - 安全约束：上游 Key 只以 `enc:v1:` 密文落库、接口与日志只出现脱敏前缀；客户端虚拟 Key 只存 SHA-256 哈希、明文只在创建响应返回一次；请求日志默认不保存完整请求/响应正文；管理端 Token 通过 `Authorization: Bearer` 或 `X-Admin-Token` 传递；生产环境网关管理 API 只监听回环，8042 反代只暴露 `/v1/*` 与 `/healthz`，管理请求统一经 Plugento 后端代理并校验管理员 Cookie 会话。真实密钥只写在服务器本机 `EnvironmentFile`（如 `/opt/plugento-gateway/gateway.env` 与 `/opt/plugento-app/plugento.env`，权限 600），不入库仓库。
 
-### 5.5 测试专用
+### 5.5 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0）
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `PLUGENTO_MCP_GATEWAY_ADDR` | `:9100` | 网关监听地址；生产建议只监听回环，仅由 Plugento 后端访问 |
+| `PLUGENTO_MCP_GATEWAY_DATA_DIR` | `./data` | 数据目录（SQLite `mcp-gateway.db` 与 `artifacts/`） |
+| `PLUGENTO_MCP_GATEWAY_SECRET_KEY` 🔒 | 开发默认值（启动告警） | `secretHeaders` / `secretEnv` 的 AES-256-GCM 加密密钥；生产必须显式设置 |
+| `PLUGENTO_MCP_GATEWAY_TOKEN` 🔒 | 空（数据面/管理 API 无鉴权，启动告警） | 内部服务 Token；Plugento 数据面/管理代理与网关回调均以 `Authorization: Bearer` 携带 |
+| `PLUGENTO_MCP_GATEWAY_CALLBACK_URL` | 空 | Plugento 产物上传回调地址；未配置时声明产物的工具调用失败 |
+| `PLUGENTO_MCP_GATEWAY_CALLBACK_TOKEN` 🔒 | 回退到 `PLUGENTO_MCP_GATEWAY_TOKEN` | 回调请求 Token |
+| `PLUGENTO_MCP_GATEWAY_MAX_ARTIFACT_MB` | `20` | 单产物大小上限（MB） |
+| `PLUGENTO_MCP_GATEWAY_IDLE_SECONDS` | `600` | 托管 stdio 子进程空闲回收秒数 |
+| `PLUGENTO_MCP_GATEWAY_REQUEST_TIMEOUT_SECONDS` | `120` | 单次工具请求全局超时上限（与 Server `timeoutSeconds` 取较小值） |
+| `PLUGENTO_MCP_GATEWAY_ENABLED`（Plugento 后端） | `false` | 为 `true` 时注册 `McpGatewayAdminProxyController` 与 `mcp-gateway` 能力，管理端显示「MCP 网关」菜单 |
+| `PLUGENTO_MCP_GATEWAY_URL`（Plugento 后端） | `http://127.0.0.1:9100` | Plugento 后端访问内网 MCP 网关管理 API 的基地址 |
+| `PLUGENTO_MCP_GATEWAY_TOKEN`（Plugento 后端）🔒 | 空 | 与 Go 网关的 `PLUGENTO_MCP_GATEWAY_TOKEN` 保持一致；仅 Java 后端代理注入，不下发前端 |
+
+- 安全约束：`secretHeaders`/`secretEnv` 只以 `enc:v1:` 密文落库，接口只回显 key 名称；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。
+
+### 5.6 测试专用
 
 | 环境变量 | 说明 |
 | --- | --- |
 | `PLUGENTO_TEST_DB_URL` / `_USER` / `_PASSWORD` 🔒 | 测试库连接，仅 `scripts/test-db.sh` 从 `backend/config/test-db.local.env` 读取或由 CI 注入 |
 
-### 5.6 本地敏感配置示例文件
+### 5.7 本地敏感配置示例文件
 
 仓库只提交 `.env.example` 一类占位模板（键名 + 空值/说明）。真实值放被忽略文件，例如：
 

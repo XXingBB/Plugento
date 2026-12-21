@@ -38,6 +38,17 @@ public class ToolRegistry {
         disabled.remove(extensionId);
     }
 
+    public void unregister(String extensionId) {
+        registrations.removeIf(reg -> {
+            if (reg.extensionId().equals(extensionId)) {
+                resetQuietly(reg.provider());
+                return true;
+            }
+            return false;
+        });
+        disabled.remove(extensionId);
+    }
+
     /** 扩展配置保存后重置对应提供者，让懒启动的插件进程按新环境变量重连。 */
     public void resetProvider(String extensionId) {
         for (Registration registration : registrations) {

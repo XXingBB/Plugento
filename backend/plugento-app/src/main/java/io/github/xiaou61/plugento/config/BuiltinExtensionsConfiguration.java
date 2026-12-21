@@ -15,6 +15,7 @@ import io.github.xiaou61.plugento.kernel.api.extension.ExtensionSource;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEngine;
 import io.github.xiaou61.plugento.kernel.api.identity.IdentityProvider;
+import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpHost;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpServerSpec;
 import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
@@ -32,12 +33,14 @@ import io.github.xiaou61.plugento.kernel.policy.StrictConfirmPolicyProvider;
 import io.github.xiaou61.plugento.kernel.policy.TrustAwarePolicyProvider;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.tool.AggregateToolProvider;
+import io.github.xiaou61.plugento.kernel.tool.GatewayMcpToolProvider;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
+import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
@@ -101,6 +104,7 @@ public class BuiltinExtensionsConfiguration {
             TelemetryExporter telemetryExporter,
             UiHost uiHost,
             ExtensionConfigProvider extensionConfigProvider,
+            ObjectProvider<McpGatewayClient> mcpGatewayClientProvider,
             @Value("${plugento.files.artifacts-dir:data/artifacts}") String artifactsDir,
             @Value("${plugento.acp.command:}") String acpCommand) {
         return args -> {
@@ -181,7 +185,25 @@ public class BuiltinExtensionsConfiguration {
             String artifactRoot = Path.of(artifactsDir).toAbsolutePath().normalize().toString();
             List<ExtensionManager.LoadedPlugin> plugins = extensionManager.loadPlugins();
             for (ExtensionManager.LoadedPlugin plugin : plugins) {
-                if (plugin.manifest().kind() != ExtensionKind.TOOL_PLUGIN || plugin.runtime() == null) {
+                if (plugin.manifest().kind() != ExtensionKind.TOOL_PLUGIN) {
+                    continue;
+                }
+                if (plugin.mcp() != null) {
+                    McpGatewayClient gatewayClient = mcpGatewayClientProvider.getIfAvailable();
+                    if (gatewayClient == null) {
+                        log.warn("MCP 网关未启用，跳过网关插件：{}（serverRef={}）",
+                                plugin.manifest().id(), plugin.mcp().serverRef());
+                        continue;
+                    }
+                    toolRegistry.register(plugin.manifest().id(), plugin.trustLevel(),
+                            new GatewayMcpToolProvider(gatewayClient, plugin.manifest().id(),
+                                    plugin.mcp().serverRef(), plugin.mcp().tools()));
+                    log.info("已加载网关插件：{}（serverRef={}，{} 个技能，trust={}）",
+                            plugin.manifest().id(), plugin.mcp().serverRef(), plugin.skills().size(),
+                            plugin.trustLevel());
+                    continue;
+                }
+                if (plugin.runtime() == null) {
                     continue;
                 }
                 ExtensionManager.PluginRuntime runtime = plugin.runtime();

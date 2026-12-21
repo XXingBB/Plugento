@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.persistence;
 
 import java.util.List;
 import java.util.Optional;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -40,4 +41,7 @@ public interface ExtensionInstallVersionMapper {
 
     @Update("UPDATE extension_install_versions SET active = 1 WHERE id = #{id}")
     int activate(@Param("id") long id);
+
+    @Delete("DELETE FROM extension_install_versions WHERE installation_id = #{installationId}")
+    int deleteByInstallation(@Param("installationId") long installationId);
 }

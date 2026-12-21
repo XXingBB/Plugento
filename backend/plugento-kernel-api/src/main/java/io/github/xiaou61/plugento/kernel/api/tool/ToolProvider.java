@@ -11,6 +11,11 @@ public interface ToolProvider {
 
     ToolResult invoke(String toolName, String argumentsJson);
 
+    /** 带 Run 上下文的调用入口；默认退回无上下文版本，网关型提供者覆盖以透传 runId 等。 */
+    default ToolResult invoke(String toolName, String argumentsJson, ToolInvocationContext context) {
+        return invoke(toolName, argumentsJson);
+    }
+
     /** 配置或实现变更后丢弃已有会话/缓存，下次调用重新建立；无状态实现无需覆盖。 */
     default void reset() {}
 }

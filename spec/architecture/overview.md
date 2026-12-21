@@ -1,6 +1,6 @@
 # 01 · 总体架构
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
 ## 1. 架构图
 
@@ -86,6 +86,16 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **控制面与存储**：SQLite 表 `providers / provider_keys / models / model_routes / client_keys / request_logs`；上游 Key 用加密盒（`PLUGENTO_GATEWAY_SECRET_KEY` 派生 AES-256-GCM）存储，只回显脱敏前缀；客户端虚拟 Key（`sk-plg-...`）只存 SHA-256 哈希、明文仅创建时返回一次；请求日志异步入队写入，记录路由轨迹、TTFT、耗时、速度、prompt/completion/cached tokens 与上下文分块。
 - **实时流转图**：网关通过 `/admin/api/stream` SSE 推送 `request.started` / `route.decided` / `upstream.first_token` / `request.completed` / `request.failed`，经 Plugento 后端代理透传到管理端；管理 UI 用 SVG + `animateMotion` 实时绘制客户端 → 网关 → Provider 的流转动画、最近请求解释与上下文窗口分块。
 - **边界**：MVP 不含 Anthropic `/v1/messages`、嵌入接口、语义缓存、多实例共享状态；暂不支持按 Agent 限额/路由规则（后续插件增强）。
+
+### 3.3 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0 / P1 已实现）
+
+插件从「自带本地进程的 zip 包」演进为「能力接入包」：MCP Server（远程 Streamable HTTP/SSE 或网关托管 stdio 子进程）经独立 MCP 网关（`mcp-gateway/` Go 单二进制 + SQLite）统一登记、鉴权、凭据注入与工具代理；Plugento 以 `McpGatewayClient` 端口（`HttpMcpGatewayClient`）调用网关数据面，`GatewayMcpToolProvider` 把网关工具按 `{pluginId}__{toolName}` 包装为 `ToolProvider`，保留 `StdioMcpHost` 兼容本地插件。管理端在「能力接入」分组与「路由网关」同级提供「MCP 网关」菜单（能力 `mcp-gateway`，经 `/api/v1/admin/mcp-gateway/**` 代理）。
+
+- **P0（2026-12-21 已实现）**：`mcp-gateway/` 服务（`/v1/mcp/tools/list`、`/v1/mcp/tools/call`、`/admin/api/*`；支持远程 Streamable HTTP 与网关托管 stdio 子进程；上游凭据 AES-256-GCM 加密；`mcp_servers`/`mcp_call_logs` 两张 SQLite 表；产物上传回调已实现）；Plugento 侧 `McpGatewayConfiguration`/`McpGatewayAdminProxyController`（能力 `mcp-gateway`）与管理端「MCP 网关」基础管理页；CI 新增 `mcp-gateway` Go job。
+- **P1（2026-12-21 已实现）**：清单 `mcp` 字段校验（`transport=gateway`、`serverRef`、`tools` 白名单、`timeoutSeconds`，与 `runtime` 互斥，禁止 `config[].type=secret`）与 `skills[].tools`；`GatewayMcpToolProvider`（工具缓存、白名单过滤、透传 `workspaceId/sessionId/runId/toolCallId`）与 `HttpMcpGatewayClient`；安装/回滚时经网关校验 `serverRef` 与白名单工具；管理端插件卡片「接入方式」标签与「卸载」入口（`ExtensionView.removable`）；卸载接口 `DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`，删除安装记录/配置/版本归档并注销工具，不删除网关中的 MCP Server）；内部产物回调 `POST /api/v1/internal/mcp-gateway/artifacts` 写入 `gateway-<runId>/` 暂存区，`ArtifactCollector` 登记后清理。
+- **待实现**：P2 SSE 流转图、按 workspace 凭据隔离、限流/熔断与健康探测、从网关目录选择 server 生成清单等；Agent 级工具范围 `plugin_keys_json` 已先行实现。
+
+目标规范见 [extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)），设计图见 [diagrams/mcp-gateway-architecture.svg](diagrams/mcp-gateway-architecture.svg) 与 [diagrams/mcp-gateway-call-flow.svg](diagrams/mcp-gateway-call-flow.svg)。
 
 ## 4. 核心运行时链路
 

@@ -12,6 +12,10 @@ spring:
     password: ${PLUGENTO_DB_PASSWORD:}
   flyway:
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 30MB
 
 plugento:
   auth:
@@ -69,6 +73,11 @@ plugento:
     enabled: ${PLUGENTO_GATEWAY_ENABLED:false}
     base-url: ${PLUGENTO_GATEWAY_URL:http://127.0.0.1:9000}
     admin-token: ${PLUGENTO_GATEWAY_ADMIN_TOKEN:}
+  mcp-gateway:
+    enabled: ${PLUGENTO_MCP_GATEWAY_ENABLED:false}
+    base-url: ${PLUGENTO_MCP_GATEWAY_URL:http://127.0.0.1:9100}
+    token: ${PLUGENTO_MCP_GATEWAY_TOKEN:}
+    max-artifact-mb: ${PLUGENTO_MCP_GATEWAY_MAX_ARTIFACT_MB:20}
   web:
     allowed-origins:
       - http://localhost:5173

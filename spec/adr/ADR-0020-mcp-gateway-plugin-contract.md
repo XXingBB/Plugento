@@ -1,8 +1,8 @@
 # ADR-0020 · MCP 网关接入下的插件契约（插件 = 能力接入包）
 
-- 状态：Proposed
+- 状态：Accepted（2026-12-21 用户确认设计；P0 网关、P1 接入包与 §8 已实现，P2 治理待实现）
 - 日期：2026-12-21
-- 进度：2026-12-21 已先行实现第 5 条 Agent 级工具范围（`plugin_keys_json`、运行时工具过滤与 `TOOL_NOT_ALLOWED` 二次校验、管理端「可用插件」向导/卡片）；网关接入包与清单 `mcp` 字段待 MCP 网关契约后实现。
+- 进度：2026-12-21 已实现第 5 条 Agent 级工具范围（`plugin_keys_json`、运行时工具过滤与 `TOOL_NOT_ALLOWED` 二次校验、管理端「可用插件」向导/卡片）、P0 MCP 网关 MVP（`mcp-gateway/` 服务、管理端同级「MCP 网关」菜单/代理/基础页、网关侧产物上传回调）、P1 插件接入包适配（清单 `mcp` 字段与校验、`McpGatewayClient`/`GatewayMcpToolProvider`、安装/回滚网关校验 `serverRef` 与工具白名单、插件页接入形态标签、产物回调接收端点与 `ArtifactCollector` 衔接）与卸载接口 `DELETE /api/v1/extensions/{id}`；P2 其余治理待实现。
 - 相关：[extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)、[extensions/extensions-and-slots.md](../extensions/extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[ADR-0001](ADR-0001-microkernel-slots-and-sdks.md)
 
 ## 背景
@@ -19,14 +19,18 @@
 4. **确认决策留在 Plugento**：信任等级 + MCP annotations + `PolicyProvider` 判定不变，网关不得代为放行；工具命名仍为 `{pluginId}__{toolName}`。
 5. **Agent 级工具范围**：`agent_profiles` 新增可空列 `plugin_keys_json`；`NULL` 兼容旧行为（全部已启用插件），数组仅暴露所列插件工具；运行时过滤 + `ToolGateway` 调用前二次校验（越权 `TOOL_NOT_ALLOWED`）。
 6. **生命周期调整**：安装时经网关校验 `serverRef` 与白名单工具；启停只切换本地可见性；版本回滚仅回滚清单与技能；新增卸载接口 `DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`，不删除网关 server）。
+7. **网关形态（已拍板）**：独立 `mcp-gateway/` Go 模块（Go 1.26 + `modernc.org/sqlite` 单二进制，参考模型路由网关）；同时支持远程 Streamable HTTP/SSE MCP 与**网关托管 stdio 子进程**（懒启动、独立 cwd、环境变量白名单、stderr 环形日志、空闲回收）。
+8. **管理端入口（已拍板）**：在「能力接入」分组与「路由网关」同级新增「MCP 网关」菜单（能力 `mcp-gateway`，开关 `PLUGENTO_MCP_GATEWAY_ENABLED`），经 Java 代理 `/api/v1/admin/mcp-gateway/**` 访问并复用 Cookie ADMIN 会话与内部 Token。
+9. **产出文件（已拍板）**：网关上传回调——网关收集上游产物后调用 Plugento 内部回调写入产出暂存区并返回 `{file, name}` 引用，由现有 `ArtifactCollector` 登记 `files(ARTIFACT)` 并推送 `artifact.created`。
+10. **凭据（默认）**：由网关加密保管并按 workspace/租户注入，Plugento 不保存上游凭据；OAuth/OBO 作为后续增强。
 
-目标规范、字段规则、自研 MCP Server 约定与待网关确认项见 [extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)（Draft）。
+目标规范、字段规则、自研 MCP Server 约定、已拍板与待细化项见 [extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)（Draft）。
 
 ## 后果
 
 - 正面：企业系统/第三方 MCP 无需再包一层 Python 进程即可作为插件接入；凭据集中在网关；插件包只含清单与技能，便于分发与回滚；Agent 可按需绑定插件、限制工具范围；为插件目录/市场提供结构基础。
 - 代价：依赖 MCP 网关可用性（网关不可用时网关型插件不可用）；需要扩展清单校验、新增网关适配 `McpHost`、数据库迁移（`plugin_keys_json`）、运行时工具过滤与二次校验、管理端 Agent 向导与卸载入口；stdio 兼容路径需保留一段时间。
-- 约束：本文为 Proposed 草案，网关内部 API、凭据模型、stdout/HTTP 托管形态、产出文件回传与追踪关联（spec 草案第 10 节）定稿前不实现网关形态；实施后需同步更新 `extensions-and-slots.md`、`api.md`、`data-model.md`、`frontend/ux.md` 与 `docs/plugin-development.md`。
+- 约束：本决策已 Accepted，网关相关实现按 spec 草案第 11 节 P0→P2 推进；实施后需同步更新 `extensions-and-slots.md`、`api.md`、`data-model.md`、`frontend/ux.md` 与 `docs/plugin-development.md`。
 
 ## 备选方案与否决原因
 

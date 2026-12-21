@@ -48,9 +48,10 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/extensions?page=&size=` | 扩展分页列表（`ExtensionView`）；`enabled` 修改审计 `extension.update` |
+| GET | `/api/v1/extensions?page=&size=` | 扩展分页列表（`ExtensionView`，含 `serverRef` 接入形态与 `removable`）；`enabled` 修改审计 `extension.update` |
 | PATCH | `/api/v1/extensions/{extensionId}` | `{enabled}` 启停 |
-| POST | `/api/v1/extensions/install` | multipart zip（≤20MB）；审计 `extension.install`；归档版本 |
+| POST | `/api/v1/extensions/install` | multipart zip（≤20MB）；审计 `extension.install`；归档版本；网关插件安装时校验 `serverRef` 与白名单工具 |
+| DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：删除安装记录、配置与版本归档，注销工具并清理安装目录；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
 | GET | `/api/v1/extensions/{extensionId}/config` | 配置 schema + 普通值回显 + `configuredSecrets`（secret 不回显） |
 | PUT | `/api/v1/extensions/{extensionId}/config` | `{values:{key:value}}`；secret 留空保持；审计 `extension.config.update`；保存后重置插件连接使新 env 生效 |
 | GET | `/api/v1/extensions/{extensionId}/logs?tail=200` | 运行状态/连接状态/lastError/stderr 环形日志（≤500 行） |
@@ -105,7 +106,7 @@
 | PATCH | `/api/v1/admin/external-agents/{id}` | 修改连接器（`secretEnv` 非空项合并更新，空值保持原密钥）；启用 DOCKER 时必须配置 `sandboxImage`；审计 `external.update` |
 | DELETE | `/api/v1/admin/external-agents/{id}` | 删除连接器；审计 `external.delete` |
 
-## 5. 模型路由网关 API（独立 Go 服务 `gateway/`）
+## 5. 网关 API（独立 Go 服务 `gateway/` 与 `mcp-gateway/`）
 
 Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 只在内网监听（默认 `127.0.0.1:9000`），由 Plugento 管理端通过后端无感代理访问（见 5.3）；独立管理页 `apps/gateway` 仅作开发/可选入口，生产环境 8042 反代只暴露 `/v1/*` 与 `/healthz`。部署说明见 [gateway/README.md](../../gateway/README.md)。
 
@@ -151,6 +152,27 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 
 - 网关不可达时返回 502 `{"error":"模型路由网关暂不可用"}`；未知子路径返回 404。
 
+### 5.4 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0 / P1）
+
+数据面与管理 API 均要求 `Authorization: Bearer <PLUGENTO_MCP_GATEWAY_TOKEN>`（未配置 Token 时仅开发模式放行并告警）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/healthz` | 健康检查 `{"status":"ok"}` |
+| POST | `/v1/mcp/tools/list` | `{workspaceId, serverRef}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive}]}`；实时连接（或拉起 stdio 进程）拉取并刷新缓存 |
+| POST | `/v1/mcp/tools/call` | `{workspaceId, sessionId, runId, toolCallId, serverRef, tool, arguments}` → `{content, structuredContent?, artifacts:[{file,name}], isError}`；工具/上游/产物回调错误返回 200 + `isError:true`，鉴权/参数错误 4xx，未知 server 404，停用 server 的 list 409 / call 返回 200 `isError:true` |
+| GET | `/admin/api/overview` | Server 数量、启用数、调用总数与最近 10 条调用 |
+| GET/POST | `/admin/api/servers` | MCP Server 列表 / 登记（输入 `ref/name/transport/url/headers/secretHeaders/command/cwd/env/secretEnv/timeoutSeconds/enabled`；secret 只写不回显，返回 `secretHeaderKeys/secretEnvKeys`） |
+| GET/PATCH/DELETE | `/admin/api/servers/{ref}` | 查看 / 修改 / 删除 Server（PATCH 不传 secret 保持原值，传 `{}` 清空） |
+| POST | `/admin/api/servers/{ref}/refresh` | 实时拉取 `tools/list` 并更新缓存与 `lastError` |
+| GET | `/admin/api/servers/{ref}/tools` | 缓存工具、`toolsFetchedAt`、`lastError` |
+| GET | `/admin/api/calls?page=&size=&serverRef=&status=` | 调用日志分页（`PageResult` 形状 `{items,total,page,size}`） |
+| GET | `/admin/api/calls/{id}` | 单条调用日志 |
+
+Plugento 管理端无感代理（`/api/v1/admin/mcp-gateway/**`）：`AuthFilter` 校验 ADMIN Cookie 会话，`McpGatewayAdminProxyController` 注入内部 `PLUGENTO_MCP_GATEWAY_TOKEN` 转发到网关 `/admin/api/**`；白名单路径 `overview / servers* / calls*`；写方法审计 `mcp-gateway.config`；超时 180s。需 `plugento.mcp-gateway.enabled=true`（`PLUGENTO_MCP_GATEWAY_ENABLED`、`PLUGENTO_MCP_GATEWAY_URL`、`PLUGENTO_MCP_GATEWAY_TOKEN`）；关闭时代理 404、能力清单不含 `mcp-gateway`、管理端不显示「MCP 网关」菜单；网关不可达 502。
+
+Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：`POST /api/v1/internal/mcp-gateway/artifacts`（`multipart/form-data`，字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`，`Authorization: Bearer <PLUGENTO_MCP_GATEWAY_TOKEN>`；`AuthFilter` 放行该路径并排除 Cookie 会话）→ `{file, name}`。校验 Token、Run 归属（`workspaceId`，`sessionId` 需与 Run 一致）与大小上限 `plugento.mcp-gateway.max-artifact-mb`（默认 20MB，multipart 单文件上限 25MB），写入 `artifacts/gateway-<runId>/<uuid>__<name>` 暂存区，由 `ArtifactCollector` 登记 `files(ARTIFACT)` 后清理；审计 `mcp-gateway.artifact`。
+
 ## 6. OTLP 接入（对外）
 
 | 协议 | 路径/端口 | Content-Type | 鉴权 |
@@ -166,7 +188,7 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`。
 
 ## 8. 错误与审计注意点
 

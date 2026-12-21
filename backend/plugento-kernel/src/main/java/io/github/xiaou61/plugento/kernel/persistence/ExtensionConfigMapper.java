@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -31,4 +32,7 @@ public interface ExtensionConfigMapper {
                                     updated_at = VALUES(updated_at)
             """)
     int upsert(ExtensionConfigRow row);
+
+    @Delete("DELETE FROM extension_configs WHERE installation_id = #{installationId}")
+    int deleteByInstallation(@Param("installationId") long installationId);
 }

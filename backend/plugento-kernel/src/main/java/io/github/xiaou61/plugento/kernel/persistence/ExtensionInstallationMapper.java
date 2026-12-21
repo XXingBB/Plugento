@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.kernel.persistence;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -58,4 +59,7 @@ public interface ExtensionInstallationMapper {
     @Update("UPDATE extension_installations SET runtime_state = #{runtimeState}, last_error = #{lastError}, updated_at = #{updatedAt} WHERE id = #{id}")
     int updateState(@Param("id") long id, @Param("runtimeState") String runtimeState,
             @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
+
+    @Delete("DELETE FROM extension_installations WHERE id = #{id}")
+    int deleteById(@Param("id") long id);
 }

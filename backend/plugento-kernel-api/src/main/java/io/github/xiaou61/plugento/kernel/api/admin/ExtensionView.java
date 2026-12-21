@@ -12,4 +12,8 @@ public record ExtensionView(
         TrustLevel trustLevel,
         boolean enabled,
         String runtimeState,
-        boolean builtin) {}
+        boolean builtin,
+        String serverRef,
+        boolean removable) {}
+
+

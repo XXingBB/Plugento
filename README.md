@@ -30,6 +30,7 @@ sdk/ui-sdk/               插件 UI 协议（plugin-ui/v1）说明
 sdk/harness-acp/          ACP Harness 适配说明
 docker/agent-runtime/     外部运行底座统一镜像（OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）
 gateway/                 独立 Go 模型路由网关（MVP：/v1 转发、多 Key/回退、SQLite 配置、流转图管理 UI，内嵌于二进制）
+mcp-gateway/             独立 Go MCP 网关（P0：MCP Server 登记、stdio/HTTP 代理、凭据加密、调用日志与产物回调）
 frontend/apps/gateway/   模型路由网关管理端前端（构建产物嵌入 gateway 二进制）
 docs/                     插件开发指南等产品文档
 spec/                     设计与规范元仓库（按文件夹：product/ architecture/ api/ frontend/ agents/ extensions/ operations/ adr/）

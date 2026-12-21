@@ -29,14 +29,30 @@ public class ExtensionManager {
 
     public record PluginRuntime(String type, List<String> command, String cwd, int timeoutSeconds) {}
 
-    public record PluginSkill(String pluginId, String key, String name, String description, String prompt) {}
+    /** 网关接入形态：tools 为空表示不限制（清单 tools="*" 或缺省），否则为工具白名单。 */
+    public record PluginMcp(String transport, String serverRef, List<String> tools, int timeoutSeconds) {
+        public PluginMcp {
+            tools = tools == null ? List.of() : List.copyOf(tools);
+            if (timeoutSeconds <= 0) {
+                timeoutSeconds = 60;
+            }
+        }
+    }
+
+    public record PluginSkill(String pluginId, String key, String name, String description, String prompt,
+            List<String> tools) {
+        public PluginSkill {
+            tools = tools == null ? List.of() : List.copyOf(tools);
+        }
+    }
 
     public record LoadedPlugin(
             ExtensionManifest manifest,
             TrustLevel trustLevel,
             PluginRuntime runtime,
             List<PluginSkill> skills,
-            Path directory) {}
+            Path directory,
+            PluginMcp mcp) {}
 
     private static final Pattern ID_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]*$");
     private static final Pattern CONFIG_KEY_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
@@ -109,6 +125,21 @@ public class ExtensionManager {
         return installDir;
     }
 
+    /** 是否由管理端安装目录加载（非目录扫描、非内置），用于卸载权限判断。 */
+    public boolean isInstalled(String extensionId) {
+        LoadedPlugin plugin = plugins.get(extensionId);
+        if (plugin == null) {
+            return false;
+        }
+        Path root = Path.of(installDir).toAbsolutePath().normalize();
+        return plugin.directory().toAbsolutePath().normalize().startsWith(root);
+    }
+
+    public void unregisterPlugin(String extensionId) {
+        plugins.remove(extensionId);
+        manifests.remove(extensionId);
+    }
+
     private LoadedPlugin parsePlugin(Path dir, Path manifestFile) {
         JsonNode root;
         try {
@@ -172,6 +203,73 @@ public class ExtensionManager {
                     (cwd == null || cwd.isBlank() ? "." : cwd), timeout);
         }
 
+        PluginMcp mcp = null;
+        JsonNode mcpNode = root.get("mcp");
+        if (mcpNode != null && !mcpNode.isNull()) {
+            if (runtime != null) {
+                throw new IllegalStateException("插件不能同时声明 mcp 与 runtime：" + manifestFile);
+            }
+            if (!mcpNode.isObject()) {
+                throw new IllegalStateException("插件 mcp 必须是对象：" + manifestFile);
+            }
+            if (kind != ExtensionKind.TOOL_PLUGIN) {
+                throw new IllegalStateException("插件 mcp 仅支持 kind=tool-plugin：" + manifestFile);
+            }
+            String transport = text(mcpNode, "transport");
+            if (!"gateway".equals(transport)) {
+                throw new IllegalStateException("插件 mcp.transport 只支持 gateway：" + manifestFile);
+            }
+            String serverRef = text(mcpNode, "serverRef");
+            if (serverRef == null || !ID_PATTERN.matcher(serverRef).matches()) {
+                throw new IllegalStateException("插件 mcp.serverRef 不合法：" + serverRef + "（" + manifestFile + "）");
+            }
+            List<String> tools = new ArrayList<>();
+            JsonNode toolsNode = mcpNode.get("tools");
+            if (toolsNode != null && !toolsNode.isNull()) {
+                if (toolsNode.isTextual()) {
+                    if (!"*".equals(toolsNode.asText().trim())) {
+                        throw new IllegalStateException("插件 mcp.tools 字符串只能是 \"*\"：" + manifestFile);
+                    }
+                } else if (toolsNode.isArray()) {
+                    java.util.Set<String> seen = new java.util.HashSet<>();
+                    for (JsonNode item : toolsNode) {
+                        String rawName = item.asText();
+                        String trimmed = rawName == null ? "" : rawName.trim();
+                        if (trimmed.isEmpty() || "*".equals(trimmed)) {
+                            throw new IllegalStateException("插件 mcp.tools 存在非法工具名：" + manifestFile);
+                        }
+                        if (!seen.add(trimmed)) {
+                            throw new IllegalStateException("插件 mcp.tools 存在重复工具名：" + trimmed);
+                        }
+                        tools.add(trimmed);
+                    }
+                } else {
+                    throw new IllegalStateException("插件 mcp.tools 必须是数组或 \"*\"：" + manifestFile);
+                }
+            }
+            int timeout = 60;
+            JsonNode timeoutNode = mcpNode.get("timeoutSeconds");
+            if (timeoutNode != null && !timeoutNode.isNull()) {
+                timeout = timeoutNode.asInt(60);
+                if (timeout < 1 || timeout > 3600) {
+                    throw new IllegalStateException("插件 mcp.timeoutSeconds 需在 1~3600 之间：" + manifestFile);
+                }
+            }
+            JsonNode configNode = root.get("config");
+            if (configNode != null && configNode.isArray()) {
+                for (JsonNode field : configNode) {
+                    if ("secret".equals(text(field, "type"))) {
+                        throw new IllegalStateException(
+                                "网关模式插件 config 不支持 secret 字段（上游凭据由网关保管）：" + manifestFile);
+                    }
+                }
+            }
+            mcp = new PluginMcp(transport, serverRef, List.copyOf(tools), timeout);
+        }
+        if (kind == ExtensionKind.TOOL_PLUGIN && runtime == null && mcp == null) {
+            throw new IllegalStateException("tool-plugin 插件必须声明 runtime（stdio）或 mcp（网关接入）：" + manifestFile);
+        }
+
         List<PluginSkill> skills = new ArrayList<>();
         JsonNode skillsNode = root.get("skills");
         if (skillsNode != null && skillsNode.isArray()) {
@@ -189,8 +287,21 @@ public class ExtensionManager {
                 }
                 try {
                     String prompt = Files.readString(skillFile, StandardCharsets.UTF_8);
+                    List<String> skillTools = new ArrayList<>();
+                    JsonNode skillToolsNode = skillNode.get("tools");
+                    if (skillToolsNode != null && !skillToolsNode.isNull()) {
+                        if (!skillToolsNode.isArray()) {
+                            throw new IllegalStateException("插件技能 tools 必须是数组：" + manifestFile);
+                        }
+                        for (JsonNode item : skillToolsNode) {
+                            String toolName = item.asText();
+                            if (toolName != null && !toolName.isBlank()) {
+                                skillTools.add(toolName.trim());
+                            }
+                        }
+                    }
                     skills.add(new PluginSkill(id, key, skillName,
-                            skillDescription == null ? "" : skillDescription, prompt));
+                            skillDescription == null ? "" : skillDescription, prompt, List.copyOf(skillTools)));
                 } catch (IOException e) {
                     throw new IllegalStateException("读取技能文件失败：" + skillFile, e);
                 }
@@ -203,7 +314,8 @@ public class ExtensionManager {
                 description == null ? "" : description,
                 configSchemaJson,
                 minHostVersion);
-        return new LoadedPlugin(manifest, trustLevel, runtime, List.copyOf(skills), dir.toAbsolutePath().normalize());
+        return new LoadedPlugin(manifest, trustLevel, runtime, List.copyOf(skills),
+                dir.toAbsolutePath().normalize(), mcp);
     }
 
 

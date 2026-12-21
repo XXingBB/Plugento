@@ -1,12 +1,13 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Draft（部分实现：§8 Agent 级工具范围已于 2026-12-21 实现；其余待 MCP 网关契约确定后转为 Active） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Draft（设计已拍板 2026-12-21；P0 MCP 网关、P1 插件适配（含卸载接口）与 §8 Agent 级工具范围已实现，P2 其余治理待实现） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 架构图：[mcp-gateway-architecture.svg](../architecture/diagrams/mcp-gateway-architecture.svg) · 调用流程：[mcp-gateway-call-flow.svg](../architecture/diagrams/mcp-gateway-call-flow.svg)
 > 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
 
 ## 0. 草案边界
 
 - 本文描述**引入独立 MCP 网关之后**，Plugento 插件如何编写、安装、暴露工具与绑定到 Agent 的目标规范。
-- 当前已实现形态仍以 [extensions-and-slots.md](extensions-and-slots.md) 为准：`plugin.json` + `runtime.type=stdio` 本地 MCP 进程，zip 安装 / 目录加载。
+- 现状（2026-12-21）：网关接入（`mcp.transport="gateway"`）与本地 stdio（`plugin.json` + `runtime.type=stdio` 本地 MCP 进程）两种形态均已实现，见第 12 节实现记录；存量本地插件规范仍以 [extensions-and-slots.md](extensions-and-slots.md) 为准。
 - 前置假设：存在独立 MCP 网关服务，统一登记 MCP Server 并提供工具发现与调用代理。网关自身的传输与内部鉴权以其规格为准；本文只约束 **Plugento 侧契约与插件包格式**。
 - 尚未确定的网关对接细节集中在第 10 节；契约定稿后本文转 Active，并同步更新 `extensions-and-slots.md`、`api.md`、`data-model.md`、`frontend/ux.md`。
 
@@ -35,6 +36,13 @@
 | Plugento 插件接入包 | `plugin.json` + `skills/*.md`（+ 可选 `README.md`） | 实施人员 / 管理员 / 插件作者 | 本文第 3–6 节 |
 | Plugento 内核 | 清单校验、安装/启停/卸载、工具注册与过滤、Agent 绑定、确认策略（`PolicyProvider`）、审计、产出文件登记 | Plugento | 现有 `McpHost` / `ToolProvider` / `ToolRegistry` + 新增网关适配 |
 
+**形态（2026-12-21 已拍板）**
+
+- 网关为独立 `mcp-gateway/` Go 模块（Go 1.26 + `modernc.org/sqlite`，单二进制），与模型路由网关同构；数据面 `/v1/mcp/*`，控制面 `/admin/api/*` 仅回环访问。
+- 管理端在「能力接入」分组与「路由网关」**同级**新增「MCP 网关」菜单（能力 `mcp-gateway`，开关 `PLUGENTO_MCP_GATEWAY_ENABLED`），经 Java 代理 `/api/v1/admin/mcp-gateway/**` 访问并复用 Cookie ADMIN 会话 + 内部 Token。
+- 网关同时支持**远程 Streamable HTTP / SSE MCP** 与**网关托管 stdio 子进程**（见 3.1）。
+- 产出文件采用**网关上传回调**（见第 6 节）；上游凭据默认由网关加密保管（见第 7 节）。
+
 **边界规则（必须保持）**
 
 - **确认决策留在 Plugento 内核**：是否弹确认卡由 `trustLevel` + MCP `annotations.readOnlyHint/destructiveHint` + `PolicyProvider` 决定，网关不得代为放行。
@@ -45,12 +53,22 @@
 
 | 形态 | 清单标志 | 运行位置 | 适用场景 | 状态 |
 | --- | --- | --- | --- | --- |
-| 网关接入（生产默认） | `mcp.transport = "gateway"` + `mcp.serverRef` | 网关登记的 MCP Server（远程或网关托管） | 企业系统接入、第三方 MCP、自研 HTTP MCP | 本草案，待实现 |
+| 网关接入（生产默认） | `mcp.transport = "gateway"` + `mcp.serverRef` | 网关登记的 MCP Server（远程或网关托管） | 企业系统接入、第三方 MCP、自研 HTTP MCP | 已实现（2026-12-21） |
 | 本地 stdio（兼容/开发） | 顶层 `runtime.type = "stdio"`（现有格式） | Plugento 主机上的子进程，由 `StdioMcpHost` 拉起 | 本地开发调试、离线单机、存量插件 | 已实现 |
 
 - 同一插件**不得同时声明 `mcp` 与 `runtime`**（校验拒绝）；`kind=tool-plugin` 必须二选一。
 - 现有 `runtime.command[0]` 填 `http(s)://` 直连的预留写法**不再作为正式形态**；有网关后统一用 `mcp.transport="gateway"`，该写法在网关就绪后废弃。
 - `kind` 仍支持 `tool-plugin` 以外的平台扩展类型（harness、policy 等）；这些类型继续走本地扩展/槽位机制，不在本文网关插件范围内。
+
+### 3.1 网关托管 stdio 子进程（已拍板，P0 包含）
+
+远程 HTTP MCP 之外，网关还托管管理员登记的 stdio MCP Server，供没有公网 HTTP 入口的工具插件（如 `excel-mcp` 与自研 Python/TS/Java 工具）接入：
+
+- **登记信息**：名称、`transport=stdio`、`command[]`（可执行文件 + 参数）、`cwd`（独立工作目录）、超时、`env` 与 `secretEnv`（secret 加密保存、只回显名称/脱敏值）、启用状态。
+- **进程生命周期**：按需懒启动并在多次调用间复用；空闲回收（默认 10 分钟，可配）；进程崩溃或超时后按退避重连一次并记录 `lastError`；可手动重启/停止。
+- **隔离与日志**：独立工作目录 + 环境变量白名单（仅注入声明的 env/secretEnv 与基础 `PATH/HOME/LANG`）；stderr 按 server 写入环形日志（保留 500 行，接口可取最近 N 行），stdout 专用于 MCP 协议；P0 为进程级隔离，容器沙箱留作后续增强。
+- **工具发现与调用**：网关完成 MCP `initialize` 握手，`tools/list` 结果缓存并透传给 Plugento；`tools/call` 经网关转发，超时/错误归一化。
+- **安全约束**：命令与工作目录只能由 ADMIN 配置并审计；不得执行未在网关登记的任意命令；密钥不落日志与响应。
 
 ## 4. 插件清单 `plugin.json`（`plugento/v1` 增量）
 
@@ -137,14 +155,16 @@
 - 需要确认时 Run 进入 `WAITING_CONFIRMATION`，工作台展示确认卡，`POST /api/v1/runs/{runId}/confirm` 决定继续或拒绝；
 - 网关不得绕过或替代上述判定。
 
-## 6. 产出文件（草案，待网关契约）
+## 6. 产出文件（已定：网关上传回调）
 
-- **stdio 模式**：沿用 `PLUGENTO_ARTIFACT_DIR` + `structuredContent.artifacts[{file, name}]`，内核校验不逃出产出目录后登记 `files(kind=ARTIFACT)` 并推送 `artifact.created`。
-- **网关模式**：远端工具无法直接写 Plugento 本机目录。建议契约：
-  - 工具结果通过 MCP resource link 或 `structuredContent.artifacts[{name, downloadUrl}]` 返回**短时有效**的下载引用；
-  - Plugento 校验来源（网关域名/签名）、文件类型与大小上限后下载，登记为 `files(ARTIFACT)` 并推送 `artifact.created`；
-  - 长期凭据不得出现在下载链接或日志里。
-- 网关契约定稿前，网关模式插件不承诺产出文件能力（工具可正常返回文本与 `structuredContent`）。
+- **本地 stdio 模式**：沿用 `PLUGENTO_ARTIFACT_DIR` + `structuredContent.artifacts[{file, name}]`，内核校验不逃出产出目录后登记 `files(kind=ARTIFACT)` 并推送 `artifact.created`。
+- **网关模式（网关上传回调）**：
+  1. 上游工具在结果中用 `structuredContent.artifacts[]` 声明产物（`name`、`contentType`、`sha256` 等）；网关负责从上游收集文件内容（内联 base64 或网关可拉取的短时引用，由网关与 MCP Server 约定；托管 stdio server 可写入网关指定的临时产物目录）。
+  2. 网关在返回 `tools/call` 之前，调用 Plugento 内部上传回调 `POST /api/v1/internal/mcp-gateway/artifacts`：共享内部 Token 认证，流式/multipart 上传，携带 `workspaceId`、`sessionId`、`runId`、`toolCallId`、`name`、`contentType`、`sha256`。
+  3. Plugento 校验回调 Token、Run 归属（workspace/session）、文件名与大小（默认单文件 ≤20MB，可配）后，写入产出目录暂存区 `artifactsRoot/gateway-<runId>/<uuid>__<name>`，返回 `{file, name}`（相对产出目录的引用）。
+  4. 网关把 `{file, name}` 放入返回结果的 `structuredContent.artifacts`；`GatewayMcpToolProvider` 转换为 `ArtifactRef(file, name)`，由现有 `ArtifactCollector` 校验路径、复制到 Run 目录、登记 `files(kind=ARTIFACT)` 并推送 `artifact.created`。
+  5. 产物声明了但回调上传失败（超限、校验失败、网络错误）时，本次工具调用返回 `isError=true` 与可读错误，不静默丢弃产物。
+- 暂存区文件在登记完成后删除或按保留期（默认 24 小时）清理；回调接口只接受回环/内网且携带内部 Token 的请求，长期凭据不得出现在回调参数或日志中。
 
 ## 7. 凭据与配置
 
@@ -180,23 +200,47 @@
 - **卸载（新增）**：`DELETE /api/v1/extensions/{id}`，仅允许非内置、非目录扫描加载的插件（即管理端安装或网关接入的插件）；移除安装记录与版本归档、从 `ToolRegistry` 注销、审计动作 `extension.uninstall`；不删除网关中的 MCP Server。
 - **兼容**：存量 zip/stdio 插件继续可用；管理端插件页（ADR-0019）的卡片结构不变，仅增加接入形态标签与网关状态。
 
-## 10. 网关对接契约（待网关确认的清单）
+## 10. 网关对接契约（已定与待定）
 
-以下问题定稿后回填本文并转为 Active：
+**已拍板（2026-12-21）**
 
-1. **内部 API**：网关对外/对内暴露的登记、server 列表、工具列表、工具调用端点、鉴权方式（建议环境变量名 `PLUGENTO_MCP_GATEWAY_URL`、`PLUGENTO_MCP_GATEWAY_TOKEN`，只放部署环境，不入库）与错误码格式。
-2. **传输托管**：网关是否托管 stdio MCP Server（需要进程/容器沙箱），还是只代理远程 Streamable HTTP / SSE MCP。
-3. **凭据模型**：上游凭据保存在网关的 server 级还是 workspace 级；是否支持 OAuth / OBO 换取用户级令牌；租户/用户上下文如何随调用传递。
-4. **产出文件**：网关是否提供短时下载链接或上传回调；大小与类型限制；如何校验来源。
-5. **工具清单变更**：`notifications/tools/list_changed` 是否透传；刷新与缓存 TTL 策略。
-6. **调用追踪关联**：网关是否接收/返回 `runId`、`toolCallId`、`workspaceId`，用于两边日志对齐。
-7. **多租户隔离**：网关是否感知 workspace；不同工作区使用同一份 server 登记还是独立配置。
-8. **超时/重试/限流**：默认真实超时、重试策略与限流归属（建议网关负责连接级重试，业务级重试由工具自身幂等保证）。
+- **形态与技术栈**：独立 `mcp-gateway/` Go 模块（Go 1.26 + `modernc.org/sqlite` 单二进制，参考模型路由网关）；内部调用鉴权使用共享 Token（建议环境变量 `PLUGENTO_MCP_GATEWAY_URL`、`PLUGENTO_MCP_GATEWAY_TOKEN`，只放部署环境不入库）。
+- **管理端入口**：能力接入分组与「路由网关」同级「MCP 网关」，能力 `mcp-gateway`，经 `/api/v1/admin/mcp-gateway/**` 代理（复用 Cookie ADMIN + 注入内部 Token）。
+- **传输托管**：远程 Streamable HTTP / SSE MCP **与**网关托管 stdio 子进程都支持（P0 包含，见 3.1）。
+- **产出文件**：网关上传回调（见第 6 节）。
+- **凭据**：默认由网关加密保管并按 workspace/租户注入（OAuth/OBO 作为后续增强）。
 
-## 11. 实施顺序建议（草案）
+**仍待细化（实现时冻结）**
 
-1. 网关 MVP 与内部契约定稿 → 回填第 10 节，本文转 Active；
-2. Plugento 新增 `GatewayMcpHost`（实现 `McpHost`/`ToolProvider` 适配，经网关拉取工具与调用），保留 `StdioMcpHost` 作为 `MCP_HOST` 的默认/兼容实现；
-3. 扩展清单校验支持 `mcp` 字段、安装时网关侧校验、插件卡片展示接入形态；
-4. ~~迁移与接口：`agent_profiles.plugin_keys_json`、运行时工具过滤 + `TOOL_NOT_ALLOWED` 二次校验、Agent 向导「可用插件」多选~~ 已于 2026-12-21 实现（`V20261221100000__agent_plugin_keys.sql`、`AgentProfileService`、`ChatService`、`ToolGatewayImpl`、管理端 Agent 向导/卡片）；`skills[].tools` 随网关清单实现；
-5. 新增卸载接口与管理端入口，更新 [docs/plugin-development.md](../../docs/plugin-development.md)、示例清单（excel 的网关版）与测试。
+1. 数据面/管理面具体端点与错误码格式（架构图给出的 `/v1/mcp/tools/list`、`/v1/mcp/tools/call`、`/admin/api/*` 为初稿命名）。
+2. OAuth / OBO 换取用户级令牌与上下文传递字段。
+3. `notifications/tools/list_changed` 透传、缓存 TTL 与手动刷新。
+4. 调用追踪关联：`runId` / `toolCallId` / `workspaceId` 在网关日志与 Plugento Trace 间的对齐格式。
+5. 多工作区隔离边界：server 登记共享、凭据按 workspace 隔离的细化。
+6. 超时/重试/限流默认值（建议网关负责连接级重试，业务级幂等由工具保证）。
+
+## 11. 实施顺序（已按拍板更新）
+
+1. ~~**P0 MCP 网关 MVP**（`mcp-gateway/` Go 单二进制 + SQLite）：server 登记（远程 HTTP + 托管 stdio 子进程）、`tools/list` 缓存、`tools/call` 代理、内部 Token、凭据加密保管/注入、调用日志、Admin API；Plugento 侧新增同级菜单「MCP 网关」、后端代理 `/api/v1/admin/mcp-gateway/**` 与能力开关 `mcp-gateway`、基础管理页~~ 已于 2026-12-21 实现（见第 12 节）。
+2. ~~**P1 Plugento 适配**：插件清单 `mcp` 字段校验、`GatewayMcpClient`（`MCP_HOST` 槽位网关实现，保留 `StdioMcpHost` 兼容）、安装时网关校验 `serverRef`/工具白名单、插件页接入形态标签、产物上传回调接口（`POST /api/v1/internal/mcp-gateway/artifacts`）与 `ArtifactCollector` 衔接~~ 已于 2026-12-21 实现（见第 12 节；实际以 `McpGatewayClient` 端口 + `GatewayMcpToolProvider` 接入 `ToolRegistry`，未改 `MCP_HOST` 槽位，`StdioMcpHost` 保持兼容）。
+3. **P2 治理与体验**：~~卸载接口~~（已于 2026-12-21 实现，见第 12 节）· SSE 实时流转图、`runId`/`toolCallId` 追踪对齐、限流/熔断/健康探测、从网关目录选择 server 生成清单、文档与示例（excel 网关版）与测试。
+4. ~~迁移与接口：`agent_profiles.plugin_keys_json`、运行时工具过滤 + `TOOL_NOT_ALLOWED` 二次校验、Agent 向导「可用插件」多选~~ 已于 2026-12-21 实现（`V20261221100000__agent_plugin_keys.sql`、`AgentProfileService`、`ChatService`、`ToolGatewayImpl`、管理端 Agent 向导/卡片）；`skills[].tools` 随网关清单实现。
+
+## 12. P0 / P1 实现记录（2026-12-21）
+
+- **网关服务**：`mcp-gateway/` 独立 Go 模块（Go 1.26 + `modernc.org/sqlite`；`cmd/plugento-mcp-gateway`、`internal/{config,crypto,domain,mcp,store,gateway}`、`README.md`）。
+  - 数据面：`POST /v1/mcp/tools/list`、`POST /v1/mcp/tools/call`、`GET /healthz`（内部 Bearer Token = `PLUGENTO_MCP_GATEWAY_TOKEN`）。
+  - 管理 API：`overview`、`servers`（GET/POST）、`servers/{ref}`（GET/PATCH/DELETE）、`servers/{ref}/refresh`（POST）、`servers/{ref}/tools`（GET）、`calls`（GET 分页）、`calls/{id}`（GET）。
+  - Server 登记：`http` 支持 `url/headers/secretHeaders`（Streamable HTTP，JSON 或 SSE 响应、`Mcp-Session-Id`、`MCP-Protocol-Version`）；`stdio` 支持 `command[]/cwd/env/secretEnv`（懒启动、复用、`IDLE_SECONDS` 空闲回收、独立 cwd + 环境变量白名单、stderr 500 行环形日志、超时杀进程）。`secretHeaders`/`secretEnv` 用 `PLUGENTO_MCP_GATEWAY_SECRET_KEY` 派生 AES-256-GCM 加密，接口只回显 `secretHeaderKeys`/`secretEnvKeys`；PATCH 不传保持、传 `{}` 清空。
+  - 存储：SQLite `mcp_servers`（含 `tools_json` 缓存、`last_error`）与 `mcp_call_logs`（元数据、耗时、错误、产物名，不存正文）。
+  - 产物上传回调：网关解析 `structuredContent.artifacts[{file|dataBase64,name,contentType}]`，stdio 从托管产物目录读取文件、远程 HTTP 用 base64；调用 `PLUGENTO_MCP_GATEWAY_CALLBACK_URL` multipart 上传（字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`，Bearer `PLUGENTO_MCP_GATEWAY_CALLBACK_TOKEN`），回调返回 `{file,name}` 改写结果并清理临时文件；未配置或失败 → 该次调用 `isError=true`（「产物上传失败」）。Plugento 接收端点见下方 P1 记录。
+  - 环境变量与部署说明见 `spec/operations/security-and-config.md` §5.5、`.env.example` 与 `mcp-gateway/README.md`。
+- **Plugento 侧**：`McpGatewayConfiguration` / `McpGatewayProperties` / `McpGatewayAdminProxyController`（能力 `mcp-gateway`、代理 `/api/v1/admin/mcp-gateway/**`、白名单 `overview/servers*/calls*`、写操作审计 `mcp-gateway.config`）；`application.yml` 新增 `plugento.mcp-gateway.enabled/base-url/token`；管理端新增与「路由网关」同级的「MCP 网关」菜单与基础管理页（`frontend/apps/admin/src/McpGatewayPanel.tsx`）。
+- **测试与 CI**：`mcp-gateway` Go 测试（鉴权/CRUD/托管 stdio/HTTP MCP/产物回调）、`McpGatewayAdminProxyIntegrationTest`；CI 新增 `mcp-gateway` job。
+- **P1 Plugento 适配（2026-12-21 已实现）**：
+  - 清单与校验：`ExtensionManager` 解析 `mcp`（`transport=gateway`、`serverRef`、`tools` 白名单或 `"*"`、`timeoutSeconds`）与 `skills[].tools`；`mcp` 与 `runtime` 互斥、仅 `tool-plugin` 可用、网关模式禁止 `config[].type=secret`。
+  - 运行时：`kernel-api` 新增 `McpGatewayClient` / `McpGatewayCallRequest` / `McpArtifactStagingApi` / `ToolInvocationContext`；`GatewayMcpToolProvider` 缓存网关 `tools/list`、按白名单过滤并加 `{pluginId}__` 前缀、调用透传 `workspaceId/sessionId/runId/toolCallId`；`ToolProvider.invoke(name, args, context)` 默认方法保持旧实现兼容；`plugento-web` 提供 `HttpMcpGatewayClient`（仅 `plugento.mcp-gateway.enabled=true` 时装配）。
+  - 安装/回滚：`ExtensionInstallService` 经网关校验 `serverRef` 存在且白名单工具齐全，失败不落安装记录；`ExtensionView` 增加 `serverRef`，管理端插件卡片展示「网关接入 · serverRef / 本地进程」标签。
+  - 产物回调：`POST /api/v1/internal/mcp-gateway/artifacts`（multipart，Bearer `PLUGENTO_MCP_GATEWAY_TOKEN`，`AuthFilter` 放行该路径）→ `McpArtifactStagingService` 校验 Run 归属与大小（`plugento.mcp-gateway.max-artifact-mb`，默认 20MB）写入 `artifacts/gateway-<runId>/`，`ArtifactCollector` 收集后清理暂存文件；审计 `mcp-gateway.artifact`。
+  - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；删除 `extension_configs` / `extension_install_versions` / `extension_installations` 记录，`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
+  - 测试：`ExtensionManagerMcpTest`、`GatewayMcpToolProviderTest`、`McpArtifactStagingServiceTest`、`McpGatewayAdminProxyIntegrationTest`；`application.yml` 上调 multipart 上限（25MB/30MB）。

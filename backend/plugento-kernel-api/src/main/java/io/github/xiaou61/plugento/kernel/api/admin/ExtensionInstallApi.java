@@ -10,4 +10,6 @@ public interface ExtensionInstallApi {
     List<ExtensionVersionView> listVersions(long workspaceId, String extensionId);
 
     ExtensionView rollback(long workspaceId, String extensionId, String version);
+
+    void uninstall(long workspaceId, String extensionId);
 }

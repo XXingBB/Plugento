@@ -71,6 +71,14 @@ public class ArtifactCollector {
                     throw new IllegalArgumentException("产出文件存放路径非法：" + relative);
                 }
                 Files.copy(resolved, stored, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                // 网关上传回调写入的暂存文件在收集后清理（gateway-<runId>/ 目录）
+                if (relative.startsWith("gateway-")) {
+                    try {
+                        Files.deleteIfExists(resolved);
+                    } catch (IOException ignored) {
+                        // 暂存清理失败不影响产物登记
+                    }
+                }
                 String storageKey = artifactsRoot.relativize(stored).toString().replace('\\', '/');
                 String name = ref.name() == null || ref.name().isBlank()
                         ? resolved.getFileName().toString()

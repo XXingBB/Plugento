@@ -9,6 +9,7 @@ import type {
   User,
 } from '@plugento/core';
 import { GatewayAdminPanel, GatewayClient, GatewayClientProvider } from '@plugento/gateway-admin';
+import { McpGatewayPanel } from './McpGatewayPanel';
 import {
   apiLogin,
   apiRequest,
@@ -91,6 +92,8 @@ type ExtensionView = {
   enabled: boolean;
   runtimeState: string;
   builtin: boolean;
+  serverRef?: string | null;
+  removable?: boolean;
 };
 
 type SlotView = {
@@ -299,7 +302,7 @@ type RunTraceView = {
   auditLogs: AuditLogView[];
 };
 
-type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'agents' | 'skills' | 'external' | 'members' | 'runs' | 'usage' | 'logs';
+type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'runs' | 'usage' | 'logs';
 type LoginValues = { username: string; password: string };
 type LlmForm = {
   name: string;
@@ -330,6 +333,7 @@ const TAB_TITLES: Record<Tab, string> = {
   slots: '槽位绑定',
   models: '模型配置',
   gateway: '路由网关',
+  'mcp-gateway': 'MCP 网关',
   agents: 'Agent 市场',
   skills: '技能市场',
   external: '运行底座',
@@ -344,6 +348,7 @@ const TAB_SUBTITLES: Record<Tab, string> = {
   slots: '查看平台基础设施与 Agent 运行能力的实现绑定',
   models: '配置可用的模型服务与默认模型',
   gateway: '模型路由网关：Provider / Key、模型路由、客户端 Key 与实时流转图',
+  'mcp-gateway': 'MCP Server 登记与工具代理：远程 HTTP / 网关托管 stdio、凭据注入与调用日志',
   agents: '管理多 Agent：每个 Agent 可组合多个技能并绑定到会话',
   skills: '管理插件技能与自定义技能，可从模板市场快速安装',
   external: '管理 Agent 可选的运行底座（Claude Code / Codex / Pi），在 Docker 云端沙箱中执行',
@@ -387,9 +392,13 @@ const MENU_ITEMS: MenuProps['items'] = [
   },
 ];
 
-function menuItemsWithCapabilities(externalEnabled: boolean, gatewayEnabled: boolean): MenuProps['items'] {
+function menuItemsWithCapabilities(
+  externalEnabled: boolean,
+  gatewayEnabled: boolean,
+  mcpGatewayEnabled: boolean,
+): MenuProps['items'] {
   const items = MENU_ITEMS ?? [];
-  if (!externalEnabled && !gatewayEnabled) {
+  if (!externalEnabled && !gatewayEnabled && !mcpGatewayEnabled) {
     return items;
   }
   return items.map((group) => {
@@ -397,6 +406,9 @@ function menuItemsWithCapabilities(externalEnabled: boolean, gatewayEnabled: boo
       const extra: NonNullable<MenuProps['items']> = [];
       if (gatewayEnabled) {
         extra.push({ key: 'gateway', label: '路由网关', icon: <DeploymentUnitOutlined /> });
+      }
+      if (mcpGatewayEnabled) {
+        extra.push({ key: 'mcp-gateway', label: 'MCP 网关', icon: <ApiOutlined /> });
       }
       if (externalEnabled) {
         extra.push({ key: 'external', label: '运行底座', icon: <DeploymentUnitOutlined /> });
@@ -1144,6 +1156,7 @@ export default function App() {
   const [auditDetail, setAuditDetail] = useState<AuditLogView | null>(null);
   const [externalEnabled, setExternalEnabled] = useState(false);
   const [gatewayEnabled, setGatewayEnabled] = useState(false);
+  const [mcpGatewayEnabled, setMcpGatewayEnabled] = useState(false);
   const [externalStatus, setExternalStatus] = useState<ExternalAgentStatus | null>(null);
   const [externalRuntimes, setExternalRuntimes] = useState<ExternalAgentView[]>([]);
   const [externalModalOpen, setExternalModalOpen] = useState(false);
@@ -1200,6 +1213,7 @@ export default function App() {
         const enabled = caps.capabilities.includes('external-agents');
         setExternalEnabled(enabled);
         setGatewayEnabled(caps.capabilities.includes('model-gateway'));
+        setMcpGatewayEnabled(caps.capabilities.includes('mcp-gateway'));
         if (enabled) {
           apiRequest<ExternalAgentStatus>('/api/v1/admin/external-agents/status', token)
             .then((status) => {
@@ -1216,6 +1230,7 @@ export default function App() {
         if (!active) return;
         setExternalEnabled(false);
         setGatewayEnabled(false);
+        setMcpGatewayEnabled(false);
         setExternalStatus(null);
       });
     return () => {
@@ -1384,6 +1399,17 @@ export default function App() {
       reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : '安装失败');
+    }
+  }
+
+  async function uninstallExtension(ext: ExtensionView) {
+    if (!token) return;
+    try {
+      await apiRequest(`/api/v1/extensions/${ext.id}`, token, { method: 'DELETE' });
+      message.success('插件已卸载');
+      reload();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '卸载失败');
     }
   }
 
@@ -2188,7 +2214,7 @@ export default function App() {
         <Menu
           mode="inline"
           selectedKeys={[tab]}
-          items={menuItemsWithCapabilities(externalEnabled, gatewayEnabled)}
+          items={menuItemsWithCapabilities(externalEnabled, gatewayEnabled, mcpGatewayEnabled)}
           onClick={({ key }) => {
             setError('');
             setTab(key as Tab);
@@ -2299,6 +2325,14 @@ export default function App() {
                         <div className="plugento-market-body">
                           <div className="plugento-market-desc">{ext.description || '暂无说明'}</div>
                           <div className="plugento-market-meta">
+                            <span className="plugento-market-label">接入方式</span>
+                            {ext.serverRef ? (
+                              <Tag color="purple">网关接入 · {ext.serverRef}</Tag>
+                            ) : (
+                              <Tag>本地进程</Tag>
+                            )}
+                          </div>
+                          <div className="plugento-market-meta">
                             <span className="plugento-market-label">可信等级</span>
                             <Tooltip title={trust.hint || undefined}>
                               <Tag color={trust.color}>{trust.label}</Tag>
@@ -2315,6 +2349,13 @@ export default function App() {
                               <Button size="small" onClick={() => void openExtensionVersions(ext)}>
                                 版本
                               </Button>
+                              {ext.removable && (
+                                <Popconfirm title="确认卸载这个插件？" onConfirm={() => void uninstallExtension(ext)}>
+                                  <Button size="small" danger type="link">
+                                    卸载
+                                  </Button>
+                                </Popconfirm>
+                              )}
                             </Space>
                             <Button
                               size="small"
@@ -2419,6 +2460,8 @@ export default function App() {
             <GatewayAdminPanel />
           </GatewayClientProvider>
         )}
+
+        {tab === 'mcp-gateway' && <McpGatewayPanel token={token} reloadKey={reloadKey} />}
 
         {tab === 'models' && (
           <ListPanel

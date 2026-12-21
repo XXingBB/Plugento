@@ -12,6 +12,7 @@ import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
+import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
 import io.github.xiaou61.plugento.kernel.application.AgentProfileService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
@@ -158,7 +159,8 @@ public class ToolGatewayImpl implements ToolGateway {
         ToolResult result;
         try {
             ToolProvider provider = resolved.registration().provider();
-            ToolResult raw = provider.invoke(call.name(), call.argumentsJson());
+            ToolResult raw = provider.invoke(call.name(), call.argumentsJson(),
+                    new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id()));
             List<ArtifactRef> artifacts = raw.artifacts();
             if (!raw.error() && !artifacts.isEmpty()) {
                 artifacts = artifactCollector.collect(workspaceId, run.sessionId, runId, artifacts);

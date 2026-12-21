@@ -240,9 +240,9 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     }
 
     private ExtensionView toView(ExtensionManifest manifest, ExtensionInstallationRow row) {
-        TrustLevel trust = extensionManager.loadedPlugin(manifest.id())
-                .map(ExtensionManager.LoadedPlugin::trustLevel)
-                .orElse(TrustLevel.BUILTIN);
+        ExtensionManager.LoadedPlugin loaded = extensionManager.loadedPlugin(manifest.id()).orElse(null);
+        TrustLevel trust = loaded == null ? TrustLevel.BUILTIN : loaded.trustLevel();
+        String serverRef = loaded == null || loaded.mcp() == null ? null : loaded.mcp().serverRef();
         return new ExtensionView(
                 manifest.id(),
                 manifest.name(),
@@ -252,6 +252,9 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 trust,
                 row.enabled == null || row.enabled,
                 row.runtimeState == null ? "READY" : row.runtimeState,
-                extensionManager.isBuiltin(manifest.id()));
+                extensionManager.isBuiltin(manifest.id()),
+                serverRef,
+                loaded != null && !extensionManager.isBuiltin(manifest.id())
+                        && extensionManager.isInstalled(manifest.id()));
     }
 }

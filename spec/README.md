@@ -46,11 +46,11 @@ spec/
 | `frontend/` | [ux.md](frontend/ux.md) | 简约白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
 | `agents/` | [agents-and-skills.md](agents/agents-and-skills.md) | AgentProfile 模型、5 个 Agent 模板、技能来源与模板、技能组合逻辑、图标上传 |
 | `extensions/` | [extensions-and-slots.md](extensions/extensions-and-slots.md) | 插件 manifest、信任等级、配置加密与注入、安装/回滚、槽位、SDK |
-| `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | （Draft）MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、自研 MCP Server 约定、Agent 级工具范围、待网关确认项 |
+| `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | （Draft）MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、托管 stdio、上传回调、Agent 级工具范围、已定与待细化项 |
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0020（含 1 份 Proposed 草案） |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0020 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 

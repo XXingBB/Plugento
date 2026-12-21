@@ -60,6 +60,19 @@ jobs:
         working-directory: gateway
         run: go test ./...
 
+  mcp-gateway:
+    name: MCP gateway (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mcp-gateway/go.mod
+          cache-dependency-path: mcp-gateway/go.sum
+      - name: Go MCP gateway tests
+        working-directory: mcp-gateway
+        run: go test ./...
+
   frontend:
     name: Frontend and SDK checks
     runs-on: ubuntu-latest
