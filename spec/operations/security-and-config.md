@@ -110,6 +110,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_TRACE_BATCH_SIZE` | `200` | 每批写入条数（≤1000） |
 | `PLUGENTO_TRACE_FLUSH_INTERVAL_MS` | `200` | flush 间隔 |
 | `PLUGENTO_TRACE_POLL_TIMEOUT_MS` | `200` | Stream 拉取阻塞超时 |
+| `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` | `30000` | Redis pending 周期 XAUTOCLAIM 接管间隔（最小 1000） |
 | `PLUGENTO_TRACE_RAW_RETENTION_DAYS` | `7` | 原始摘要/事件保留天数 |
 | `PLUGENTO_TRACE_SPAN_RETENTION_DAYS` | `30` | span 行保留天数 |
 | `PLUGENTO_TRACE_RUN_RETENTION_DAYS` | `90` | run 摘要保留天数 |

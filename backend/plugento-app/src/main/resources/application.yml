@@ -42,6 +42,7 @@ plugento:
     batch-size: ${PLUGENTO_TRACE_BATCH_SIZE:200}
     flush-interval-ms: ${PLUGENTO_TRACE_FLUSH_INTERVAL_MS:200}
     poll-timeout-ms: ${PLUGENTO_TRACE_POLL_TIMEOUT_MS:200}
+    pending-reclaim-interval-ms: ${PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS:30000}
     raw-retention-days: ${PLUGENTO_TRACE_RAW_RETENTION_DAYS:7}
     span-retention-days: ${PLUGENTO_TRACE_SPAN_RETENTION_DAYS:30}
     run-retention-days: ${PLUGENTO_TRACE_RUN_RETENTION_DAYS:90}

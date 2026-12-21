@@ -13,7 +13,10 @@ public interface TraceTransport extends AutoCloseable {
 
     void ack(List<QueuedMessage> messages);
 
-    default void reclaimPending() {}
+    /** 接管超时未确认的 pending 消息并返回给 Worker 重放（默认实现无 pending 概念）。 */
+    default List<QueuedMessage> reclaimPending() {
+        return List.of();
+    }
 
     @Override
     default void close() {}

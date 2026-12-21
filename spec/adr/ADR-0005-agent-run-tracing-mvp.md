@@ -12,7 +12,7 @@
 
 1. **业务状态与轨迹分析拆分**：`runs`、`usage_records`、`audit_logs` 保留在业务 MySQL 同步强一致；轨迹写独立 `trace_runs` / `trace_spans` / `trace_events`（迁移 `V20261219200000__trace_store.sql`），由 `TraceJdbc` 独立 Hikari 连接池访问（默认同库，可配 `PLUGENTO_TRACE_DB_URL` 指到独立库/Schema）。
 2. **热路径只入队**：`TraceRecorder` 轻量组装 + 入队，队列满时计数丢弃不阻塞主流程；`ChatService`/`ToolGatewayImpl` 不再同步写 `run_steps`，改发 span（LLM_CALL、TOOL_CALL）与事件（run.started、confirmation.required、confirmation.decided、run.finished）。
-3. **队列选 Redis Streams**：配置 `PLUGENTO_TRACE_REDIS_URL` 时使用 `RedisStreamTraceTransport`（XADD、Consumer Group、启动时 `XAUTOCLAIM` 接管 pending、XACK、近似 XTRIM）；未配置时退回有界内存队列（测试/本地）。
+3. **队列选 Redis Streams**：配置 `PLUGENTO_TRACE_REDIS_URL` 时使用 `RedisStreamTraceTransport`（XADD、Consumer Group、启动时及每 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS`（默认 30s）周期 `XAUTOCLAIM` 接管 pending 并推进游标、XACK、近似 XTRIM）；未配置时退回有界内存队列（测试/本地）。
 4. **批量落库**：`TraceWorker` 虚拟线程后台消费，默认 200 条 / 200ms；`TraceStoreWriter` 以 `INSERT IGNORE` 幂等写 span/event、UPSERT `trace_runs`，分片 ≤1000。
 5. **存储先用 MySQL**：不直接内嵌 Langfuse/Opik 全栈；大字段以摘要/截断为主，预留后续对象存储或 ClickHouse 替换空间。
 6. **分级保留 7 / 30 / 90 天**：`TraceRetentionService` + 每 30 分钟调度——7 天清 `trace_events` 与 span 摘要列，30 天删 `trace_spans`，90 天删 `trace_runs`。
