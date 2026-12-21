@@ -325,7 +325,7 @@ type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
 const TAB_TITLES: Record<Tab, string> = {
-  extensions: '扩展管理',
+  extensions: '插件管理',
   slots: '槽位绑定',
   models: '模型配置',
   gateway: '路由网关',
@@ -339,7 +339,7 @@ const TAB_TITLES: Record<Tab, string> = {
 };
 
 const TAB_SUBTITLES: Record<Tab, string> = {
-  extensions: '安装、启停与配置插件，管理扩展的版本、日志和密钥',
+  extensions: '给 Agent 增加能力的工具包，启用后可在「Agent 市场」的技能组合中使用',
   slots: '查看平台基础设施与 Agent 运行能力的实现绑定',
   models: '配置可用的模型服务与默认模型',
   gateway: '模型路由网关：Provider / Key、模型路由、客户端 Key 与实时流转图',
@@ -367,7 +367,7 @@ const MENU_ITEMS: MenuProps['items'] = [
     children: [
       { key: 'models', label: '模型配置', icon: <ThunderboltOutlined /> },
       { key: 'slots', label: '槽位绑定', icon: <ApiOutlined /> },
-      { key: 'extensions', label: '扩展管理', icon: <AppstoreOutlined /> },
+      { key: 'extensions', label: '插件管理', icon: <AppstoreOutlined /> },
     ],
   },
   {
@@ -417,6 +417,12 @@ const EXTERNAL_SANDBOX_OPTIONS = [
 ];
 
 const AGENT_CATEGORIES = ['通用', '办公', '财务', '研发', '数据分析', '客服'];
+
+const TRUST_LEVEL_META: Record<string, { label: string; color: string; hint: string }> = {
+  builtin: { label: '官方内置', color: 'green', hint: '随平台内置提供，受信任' },
+  verified: { label: '已验证', color: 'blue', hint: '只读工具可直接执行，写操作仍需确认' },
+  community: { label: '社区', color: 'gold', hint: '所有工具调用前都需要人工确认' },
+};
 
 const SLOT_GROUPS: { title: string; hint: string; slots: string[] }[] = [
   {
@@ -1067,6 +1073,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [slots, setSlots] = useState<SlotView[]>([]);
+  const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [agents, setAgents] = useState<AgentProfileView[]>([]);
   const [agentTemplates, setAgentTemplates] = useState<AgentTemplate[]>([]);
   const [agentSkills, setAgentSkills] = useState<SkillAdminView[]>([]);
@@ -1201,6 +1208,25 @@ export default function App() {
   }, [tab, token, reloadKey, message]);
 
   useEffect(() => {
+    if (tab !== 'extensions' || !token) return;
+    let active = true;
+    apiRequest<PageResult<ExtensionView>>('/api/v1/extensions?page=1&size=100', token)
+      .then((page) => {
+        if (active) {
+          setPluginExtensions(page.items.filter((ext) => !ext.builtin && ext.kind === 'TOOL_PLUGIN'));
+        }
+      })
+      .catch((e) => {
+        if (!active) return;
+        setPluginExtensions([]);
+        message.error(e instanceof Error ? e.message : '加载插件失败');
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, token, reloadKey, message]);
+
+  useEffect(() => {
     if (tab !== 'agents' || !token) return;
     Promise.all([
       apiRequest<PageResult<AgentProfileView>>('/api/v1/agent-profiles?page=1&size=100', token),
@@ -1303,7 +1329,7 @@ export default function App() {
         method: 'PATCH',
         body: JSON.stringify({ enabled: !ext.enabled }),
       });
-      message.success(ext.enabled ? '扩展已停用' : '扩展已启用');
+      message.success(ext.enabled ? '插件已停用' : '插件已启用');
       reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败');
@@ -1386,7 +1412,7 @@ export default function App() {
       setConfigValues({ ...data.values });
       setConfigOpen(true);
     } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载扩展配置失败');
+      message.error(e instanceof Error ? e.message : '加载插件配置失败');
     }
   }
 
@@ -1399,11 +1425,11 @@ export default function App() {
         body: JSON.stringify({ values: configValues }),
       });
       setConfigData(data);
-      message.success('扩展配置已保存');
+      message.success('插件配置已保存');
       setConfigOpen(false);
       reload();
     } catch (e) {
-      message.error(e instanceof Error ? e.message : '保存扩展配置失败');
+      message.error(e instanceof Error ? e.message : '保存插件配置失败');
     } finally {
       setConfigSaving(false);
     }
@@ -1417,7 +1443,7 @@ export default function App() {
       setLogsData(data);
       setLogsOpen(true);
     } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载扩展日志失败');
+      message.error(e instanceof Error ? e.message : '加载插件日志失败');
     }
   }
 
@@ -1697,92 +1723,6 @@ export default function App() {
       </LoginShell>
     );
   }
-
-  const extensionColumns: ProColumns<ExtensionView>[] = [
-    {
-      title: 'ID',
-      dataIndex: 'id',
-      width: 210,
-      render: (_, record) => (
-        <Typography.Text
-          code
-          ellipsis={{ tooltip: record.id }}
-          style={{ display: 'inline-block', verticalAlign: 'bottom', maxWidth: 190, fontSize: 12 }}
-        >
-          {record.id}
-        </Typography.Text>
-      ),
-    },
-    { title: '名称', dataIndex: 'name', ellipsis: true },
-    { title: '类型', dataIndex: 'kind', width: 130, render: (_, record) => <Tag>{record.kind}</Tag> },
-    { title: '版本', dataIndex: 'version', width: 90 },
-    {
-      title: '可信等级',
-      dataIndex: 'trustLevel',
-      width: 110,
-      render: (_, record) => (
-        <Tag color={record.trustLevel === 'verified' ? 'blue' : 'default'}>{record.trustLevel}</Tag>
-      ),
-    },
-    {
-      title: '状态',
-      dataIndex: 'enabled',
-      width: 110,
-      render: (_, record) => (
-        <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '已启用' : '已停用'} />
-      ),
-    },
-    {
-      title: '操作',
-      valueType: 'option',
-      width: 210,
-      render: (_, record) => (
-        <Space size={4} wrap>
-          <Button size="small" type="link" onClick={() => void openExtensionConfig(record)}>
-            配置
-          </Button>
-          <Button size="small" type="link" onClick={() => void openExtensionLogs(record)}>
-            日志
-          </Button>
-          {!record.builtin && (
-            <Button size="small" type="link" onClick={() => void openExtensionVersions(record)}>
-              版本
-            </Button>
-          )}
-          <Button size="small" type="link" danger={record.enabled} onClick={() => void toggleExtension(record)}>
-            {record.enabled ? '停用' : '启用'}
-          </Button>
-        </Space>
-      ),
-    },
-  ];
-
-  const slotColumns: ProColumns<SlotView>[] = [
-    {
-      title: '槽位',
-      dataIndex: 'slot',
-      render: (_, record) => <Typography.Text code>{record.slot}</Typography.Text>,
-    },
-    { title: '当前绑定', dataIndex: 'currentExtensionId', render: (_, record) => record.currentExtensionId ?? '—' },
-    {
-      title: '可选实现',
-      valueType: 'option',
-      render: (_, record) => (
-        <Space wrap>
-          {record.options.map((option) => (
-            <Button
-              key={option.extensionId}
-              size="small"
-              type={option.extensionId === record.currentExtensionId ? 'primary' : 'default'}
-              onClick={() => void bindSlot(record, option.extensionId)}
-            >
-              {option.name}
-            </Button>
-          ))}
-        </Space>
-      ),
-    },
-  ];
 
   const llmColumns: ProColumns<LlmProfileView>[] = [
     { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
@@ -2253,34 +2193,108 @@ export default function App() {
             {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
 
         {tab === 'extensions' && (
-          <ListPanel
-            title="扩展插件"
-            hint="支持 zip 安装、配置密钥、日志查看与版本回滚"
-            extra={
-              <Upload
-                accept=".zip"
-                showUploadList={false}
-                beforeUpload={(file) => {
-                  void installExtension(file);
-                  return false;
-                }}
-              >
-                <Button type="primary" icon={<UploadOutlined />}>
-                  安装插件 zip
-                </Button>
-              </Upload>
-            }
-          >
-            <PagedTable<ExtensionView>
-              rowKey="id"
-              columns={extensionColumns}
-              search={false}
-              options={false}
-              params={reloadParams}
-              request={(params) => fetchPage<ExtensionView>('/api/v1/extensions', params)}
-              scroll={{ x: 1020 }}
+          <section>
+            <SectionHead
+              title={
+                <>
+                  已安装插件 <span className="plugento-count-pill">{pluginExtensions?.length ?? 0}</span>
+                </>
+              }
+              hint="给 Agent 增加能力的工具包，启用后可在「Agent 市场」的技能组合中使用"
+              extra={
+                <Upload
+                  accept=".zip"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    void installExtension(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传插件包 zip</Button>
+                </Upload>
+              }
             />
-          </ListPanel>
+            {pluginExtensions === null ? (
+              <Flex justify="center" style={{ padding: 40 }}>
+                <Spin />
+              </Flex>
+            ) : pluginExtensions.length === 0 ? (
+              <Card className="plugento-empty-card">
+                <Empty description="还没有安装插件，上传插件包 zip 即可安装" />
+              </Card>
+            ) : (
+              <Row gutter={[16, 16]} align="stretch">
+                {pluginExtensions.map((ext) => {
+                  const trust = TRUST_LEVEL_META[ext.trustLevel] ?? {
+                    label: ext.trustLevel,
+                    color: 'default',
+                    hint: '',
+                  };
+                  return (
+                    <Col key={ext.id} xs={24} md={12} xl={8}>
+                      <Card
+                        size="small"
+                        className="plugento-market-card"
+                        title={
+                          <Space size={10} className="plugento-market-title">
+                            <Avatar
+                              shape="square"
+                              size={36}
+                              style={{ background: '#eff4ff', color: '#2563eb', flex: '0 0 auto' }}
+                              icon={<AppstoreOutlined />}
+                            />
+                            <span className="plugento-market-name" title={ext.name}>
+                              {ext.name}
+                            </span>
+                          </Space>
+                        }
+                        extra={
+                          <Space size={6}>
+                            <Tag>v{ext.version}</Tag>
+                            <Badge
+                              status={ext.enabled ? 'success' : 'default'}
+                              text={ext.enabled ? '已启用' : '已停用'}
+                            />
+                          </Space>
+                        }
+                      >
+                        <div className="plugento-market-body">
+                          <div className="plugento-market-desc">{ext.description || '暂无说明'}</div>
+                          <div className="plugento-market-meta">
+                            <span className="plugento-market-label">可信等级</span>
+                            <Tooltip title={trust.hint || undefined}>
+                              <Tag color={trust.color}>{trust.label}</Tag>
+                            </Tooltip>
+                          </div>
+                          <div className="plugento-market-footer">
+                            <Space size={4} wrap>
+                              <Button size="small" onClick={() => void openExtensionConfig(ext)}>
+                                配置
+                              </Button>
+                              <Button size="small" onClick={() => void openExtensionLogs(ext)}>
+                                日志
+                              </Button>
+                              <Button size="small" onClick={() => void openExtensionVersions(ext)}>
+                                版本
+                              </Button>
+                            </Space>
+                            <Button
+                              size="small"
+                              type={ext.enabled ? 'default' : 'primary'}
+                              danger={ext.enabled}
+                              onClick={() => void toggleExtension(ext)}
+                            >
+                              {ext.enabled ? '停用' : '启用'}
+                            </Button>
+                          </div>
+                        </div>
+                      </Card>
+                    </Col>
+                  );
+                })}
+              </Row>
+            )}
+          </section>
         )}
 
         {tab === 'slots' && (
@@ -2955,7 +2969,7 @@ export default function App() {
 
         <Modal
           open={configOpen}
-          title={`扩展配置：${configExt?.name ?? configExt?.id ?? ''}`}
+          title={`插件配置：${configExt?.name ?? configExt?.id ?? ''}`}
           okText="保存配置"
           cancelText="取消"
           confirmLoading={configSaving}

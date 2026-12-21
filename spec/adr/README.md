@@ -22,6 +22,7 @@
 | [ADR-0016](ADR-0016-embedded-gateway-admin-via-backend-proxy.md) | 网关管理页无感嵌入 Plugento 管理端（JWT + 后端代理注入内部 Token） | Accepted | 2026-12-19 |
 | [ADR-0017](ADR-0017-opaque-session-cookie-auth.md) | 服务端不透明会话 + HttpOnly Cookie 认证（取代 JWT localStorage） | Accepted | 2026-12-19 |
 | [ADR-0018](ADR-0018-slot-binding-page-scope-groups.md) | 槽位绑定页按作用域分组并移除拖拽（修订 ADR-0002 槽位交互） | Accepted | 2026-12-21 |
+| [ADR-0019](ADR-0019-plugin-page-tool-plugins-only.md) | 插件管理页只展示工具插件并卡片化 | Accepted | 2026-12-21 |
 
 ## 模板
 

@@ -79,7 +79,7 @@ frontend/
 | 智能体 | `skills` | 技能市场 |
 | 能力接入 | `models` | 模型配置 |
 | 能力接入 | `slots` | 槽位绑定 |
-| 能力接入 | `extensions` | 扩展管理 |
+| 能力接入 | `extensions` | 插件管理 |
 | 运行治理 | `runs` | 运行记录 |
 | 运行治理 | `usage` | 用量统计 |
 | 运行治理 | `logs` | 操作日志 |
@@ -97,7 +97,7 @@ frontend/
 | 技能市场 | 工作区技能卡片（插件/自定义、启停、Key、说明与提示词预览、编辑/删除或只读提示）+ 统一分页条；5 个技能模板卡片（已安装/可安装、一键安装） | `SectionHead`、等高卡片网格、`plugento-card-pagination` 分页条（总数 + 每页条数 + 分页器）、`ModalForm` |
 | 模型配置 | 模型分页、新增/编辑/删除、默认标识、上下文窗口（tokens，默认 128000）、`hasApiKey`（密钥不回显）；新增/编辑模型弹窗的「模型」字段右侧有「获取模型」按钮：按当前 Base URL + API Key 调用后端 `POST /api/v1/llm-profiles/models`，在弹窗中搜索/点选模型并回填 | `ListPanel`（标题/提示/右侧「新增模型」）+ `PagedTable` + `ModalForm` + `LlmModelPickerField`（`ProFormDependency` + 选择弹窗）+ `ProFormDigit`（上下文窗口） |
 | 槽位绑定 | 14 个槽位按作用域分 2 组卡片展示：**Agent 运行能力**（HARNESS / CONTEXT / POLICY / TRIGGER，作用于自建 NATIVE Agent 的运行链路）与**平台基础设施**（MODEL_PROVIDER / TOOL_PROVIDER / MCP_HOST / CHANNEL / EXECUTOR / FILE_STORAGE / IDENTITY / EXTENSION_SOURCE / UI / TELEMETRY，全平台共用）；卡片显示说明、当前实现与「可切换 / 仅内置实现」标签，仅登记多个实现的槽位显示可点击的「切换为」选项按钮（当前项高亮禁用），单实现槽位只读；顶部提示切换对全平台生效、重启恢复默认实现，Agent 级配置在「Agent 市场」维护 | `SectionHead` 分组标题 + 作用域说明、等高 `Card`、可点击选项按钮（不使用拖拽） |
-| 扩展管理 | 扩展分页（启用/停用、信任等级、内置标记）；zip 安装（≤20MB）；配置抽屉（按 manifest config schema 动态字段，secret 不回显留空保持）；日志/健康抽屉（stderr 环形日志、lastError、连接状态）；版本历史与回滚 | `ListPanel`（右侧「安装插件 zip」）+ `PagedTable`（ID 单行省略、操作统一链接按钮）+ Drawer、动态 Form |
+| 插件管理 | 仅展示**工具插件**（`kind=TOOL_PLUGIN` 且非 builtin，16 个平台内置槽位实现不在此页展示）；卡片网格显示图标、名称、版本、启停状态、简介、可信等级中文标签（官方内置 / 已验证 / 社区，悬停说明确认规则）；卡片操作：配置 / 日志 / 版本与启用 / 停用；右上「上传插件包 zip」（≤20MB）作为安装入口；无插件时显示空态 | `SectionHead`（计数胶囊 + 说明）+ 等高 `Card` 网格（`plugento-market-card`）、Upload、配置 Modal（按 manifest config schema 动态字段，secret 不回显留空保持）、日志 Drawer（stderr 环形日志、lastError、连接状态）、版本历史 Modal（回滚） |
 | 运行记录 | 运行分页（状态、Token 右对齐、时间、错误、详情）；详情 820px 抽屉三 Tabs：**步骤**（瀑布图 + 时间线，含耗时/状态/摘要）、**事件**、**审计日志**；可从审计再跳到运行追踪 | `ListPanel` + `PagedTable` + Drawer、Tabs、Timeline、瀑布条 |
 | 用量统计 | 顶部 4 个统计卡（模型调用次数、Prompt Tokens、Completion Tokens、平均耗时 ms，千分位格式化，图标 + 24px 数值）；明细分页（Token 列右对齐） | `plugento-stat-grid`/`plugento-stat-card`、`ListPanel` + `PagedTable` |
 | 操作日志 | 统一审计分页：动作中文筛选、关键字、成功/失败、重置筛选；列含时间/操作人/动作/目标/请求/结果/IP/错误信息/详情；**查看**详情抽屉（请求 JSON 脱敏、变更前后 diff、错误、UA）；审计详情中可“查看运行追踪”互链 | `ListPanel`（`filters` 行内筛选）+ `PagedTable`（长文本省略 + tooltip）+ Drawer、Descriptions、`<pre>` |
