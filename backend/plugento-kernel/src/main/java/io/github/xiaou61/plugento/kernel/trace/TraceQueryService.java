@@ -23,6 +23,7 @@ public class TraceQueryService {
         }
         return traceJdbc.jdbc().query("""
                 SELECT id, seq, type, tool_name, request_summary, response_summary, status, error_message,
+                       span_id, parent_span_id,
                        started_at, finished_at
                 FROM trace_spans WHERE run_id = ? ORDER BY seq ASC, id ASC
                 """, (rs, rowNum) -> new RunStepView(
@@ -35,7 +36,9 @@ public class TraceQueryService {
                 rs.getString("status"),
                 rs.getString("error_message"),
                 toInstant(rs.getTimestamp("started_at")),
-                toInstant(rs.getTimestamp("finished_at"))), runId);
+                toInstant(rs.getTimestamp("finished_at")),
+                rs.getString("span_id"),
+                rs.getString("parent_span_id")), runId);
     }
 
     public List<TraceEventView> listEvents(long runId) {

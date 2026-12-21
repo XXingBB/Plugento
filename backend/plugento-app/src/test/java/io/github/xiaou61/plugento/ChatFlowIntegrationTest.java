@@ -183,6 +183,8 @@ class ChatFlowIntegrationTest {
         assertThat(steps.isArray()).isTrue();
         assertThat(steps.size()).isGreaterThanOrEqualTo(1);
         assertThat(steps.toString()).contains("LLM_CALL").contains("SUCCESS");
+        assertThat(steps.get(0).path("spanId").asText()).isNotBlank();
+        assertThat(steps.get(0).has("parentSpanId")).isTrue();
 
         // 9.2 运行追踪聚合接口：trace_id / 步骤 / 事件 / 关联操作日志（审计互链）
         HttpResponse<String> traceResp = get("/api/v1/admin/runs/" + runId + "/trace", access);

@@ -88,9 +88,11 @@
 | --- | --- | --- |
 | GET | `/api/v1/admin/runs?page=&size=&status=&sessionId=` | 运行记录分页 |
 | GET | `/api/v1/admin/runs/{runId}/steps` | 步骤时间线（优先 Trace spans，兼容旧 `run_steps`） |
-| GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs}` |
+| GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs}`；`steps[]` 含 `spanId`/`parentSpanId` 可用于 span 树 |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
+| GET | `/api/v1/admin/trace/settings` | 运行追踪采样设置与指标：`{traceEnabled,samplingEnabled,samplingRate,enqueuedCount,droppedCount,sampledOutCount,writtenMessages,failedBatches,lastBatchLatencyMs,averageBatchLatencyMs}` |
+| PUT | `/api/v1/admin/trace/settings` | `{samplingEnabled?, samplingRate?}`（rate 0~1）→ 同上；动态生效并持久化 `workspace_settings(workspace_id=0, setting_key=trace.sampling)`；审计 `trace.settings.update` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
 
 ### 4.4 外部 Agent（可选模块，默认关闭）
@@ -192,7 +194,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`trace.settings.update`。
 
 ## 8. 错误与审计注意点
 

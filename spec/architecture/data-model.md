@@ -15,7 +15,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `memberships` | id, workspace_id, user_id, role(ADMIN/MEMBER), created_at | 成员关系与角色 |
 | `auth_sessions` | id, user_id, workspace_id, token_hash(唯一，SHA-256), created_at, last_seen_at, expires_at, revoked_at, ip, user_agent；索引 `(user_id)`、`(expires_at)` | 服务端不透明会话；Cookie 只保存随机令牌，库中只存哈希；`revoked_at` 即时吊销，`last_seen_at` 用于滑动空闲超时 |
 | `refresh_tokens` | id, user_id, token_hash(SHA-256), family_id, expires_at, revoked_at, created_at | 旧版 refresh token 哈希链（已废弃，不再读写；保留表兼容历史数据） |
-| `workspace_settings` | workspace_id, settings_json, updated_at | 工作区配置预留表 |
+| `workspace_settings` | id, workspace_id, setting_key, value_json, updated_at；唯一键 `(workspace_id, setting_key)` | 通用工作区设置；`workspace_id=0` 系统行存 `trace.sampling`（采样开关/采样率） |
 
 ### 1.2 内核业务与扩展（`plugento-kernel`，14 张）
 

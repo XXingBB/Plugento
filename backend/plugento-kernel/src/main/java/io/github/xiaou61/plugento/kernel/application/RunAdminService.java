@@ -74,7 +74,9 @@ public class RunAdminService implements RunAdminApi {
                         row.status,
                         row.errorMessage,
                         row.startedAt,
-                        row.finishedAt))
+                        row.finishedAt,
+                        null,
+                        null))
                 .toList();
     }
 

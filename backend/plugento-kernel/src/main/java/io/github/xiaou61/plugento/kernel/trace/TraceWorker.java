@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.trace;
 
 import jakarta.annotation.PreDestroy;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,9 @@ public class TraceWorker implements ApplicationRunner {
     private final TraceProperties properties;
     private final AtomicLong writtenMessages = new AtomicLong();
     private final AtomicLong failedBatches = new AtomicLong();
+    private final AtomicLong lastBatchLatencyNanos = new AtomicLong();
+    private final AtomicLong totalBatchLatencyNanos = new AtomicLong();
+    private final AtomicLong batchCount = new AtomicLong();
     private volatile boolean running = true;
     private Thread workerThread;
 
@@ -60,7 +64,12 @@ public class TraceWorker implements ApplicationRunner {
                     }
                 }
                 List<String> payloads = pending.stream().map(TraceTransport.QueuedMessage::payload).toList();
+                long startedAt = System.nanoTime();
                 writer.writeBatch(payloads);
+                long elapsedNanos = System.nanoTime() - startedAt;
+                lastBatchLatencyNanos.set(elapsedNanos);
+                totalBatchLatencyNanos.addAndGet(elapsedNanos);
+                batchCount.incrementAndGet();
                 transport.ack(pending);
                 writtenMessages.addAndGet(pending.size());
                 pending = List.of();
@@ -86,6 +95,15 @@ public class TraceWorker implements ApplicationRunner {
 
     public long failedBatches() {
         return failedBatches.get();
+    }
+
+    public long lastBatchLatencyMs() {
+        return TimeUnit.NANOSECONDS.toMillis(lastBatchLatencyNanos.get());
+    }
+
+    public long averageBatchLatencyMs() {
+        long count = batchCount.get();
+        return count == 0 ? 0 : TimeUnit.NANOSECONDS.toMillis(totalBatchLatencyNanos.get() / count);
     }
 
     @PreDestroy

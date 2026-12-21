@@ -103,8 +103,7 @@ HTTP 请求
 
 - 配置：`PLUGENTO_TRACE_SAMPLING_ENABLED`（默认 `true`）、`PLUGENTO_TRACE_SAMPLING_RATE`（默认 `0.2`）。
 - 策略：按 `trace_id` 哈希做确定性 Head 采样，同一条 trace 的判定稳定；**始终保留**：`trace_runs` 摘要、`run.*`/`confirmation.*`/`error` 等关键事件、任何非 `SUCCESS` span（失败/拒绝/取消/UNSET 均保留）；健康且 `SUCCESS` 的 span 只有命中采样才写入，未命中丢弃。
-- 计数：`TraceRecorderImpl.sampledOutCount()` 可观测被丢弃数量（后续接指标系统）。
-- 管理端暂无采样率可视化配置，需通过环境变量调整（压测后调优）。
+- 管理端：管理端「运行记录」页顶部「运行追踪」卡片可查看 `GET /api/v1/admin/trace/settings` 的采样设置与进程内指标（enqueued/dropped/sampledOut/writtenMessages/failedBatches/上下批延迟），并通过 `PUT /api/v1/admin/trace/settings` 修改 `samplingEnabled` / `samplingRate`（0~1）；写入 `workspace_settings(workspace_id=0, setting_key=trace.sampling)`，重启后仍生效，审计 `trace.settings.update`。
 
 ### 9. OTLP 接入
 
@@ -121,7 +120,7 @@ HTTP 请求
   - `events` = `trace_events` 时间线；
   - `auditLogs` = `audit_logs` 中 `target_type='run'` 且 `target_id=runId` 的 `run.start/run.confirm/run.cancel`。
 - 管理端「运行记录」详情为 820px 抽屉，三个 Tabs：
-  1. **步骤**：相对起点的横向瀑布图（按总耗时占比绘制）+ `Timeline` 时间线（类型、状态、耗时、模型/工具名、参数与响应摘要 JSON）；
+  1. **步骤**：按 `parent_span_id` 计算层级并缩进的多层 span 树 + 相对起点的横向瀑布图（按总耗时占比绘制）+ `Timeline` 时间线（类型、状态、耗时、模型/工具名、参数与响应摘要 JSON）；步骤数据带 `spanId`/`parentSpanId`；
   2. **事件**：`trace_events` 时间线（类型、名称、状态、payload 摘要）；
   3. **审计日志**：关联操作日志列表，可打开审计详情；审计详情抽屉中也可“查看运行追踪”互链。
 
@@ -132,8 +131,6 @@ HTTP 请求
 - 生产 smoke（不含地址与密钥）：外部 `/v1/traces` JSON 上报采样行为、错误 key 401、Stream 消费组运行、管理端运行详情 Tabs 与瀑布图渲染、gRPC 端口监听。
 
 当前限制（后续专题）：
-- 采样率未接入管理端设置页；缺少丢弃/延迟指标面板。
-- Trace UI 为步骤序列 + 瀑布图，未做多层 span 树（`parent_span_id` 已入库）。
 - Redis pending 消息接管仅在 Worker 启动时执行一次，尚无周期 reaper；Redis 不可用时入队失败计入丢弃计数。
 - 压测脚本、基线与 SLO 尚未落地（计划：平台压测隔离模型波动 + 端到端压测，覆盖 50/200/500/1000 活跃 Run 与持续运行）。
 - 原始大字段仅摘要/截断，尚无对象存储引用（`object_key` 预留）。

@@ -13,7 +13,8 @@ public interface RunAdminApi {
             Instant startedAt, Instant finishedAt) {}
 
     record RunStepView(long id, int seq, String type, String toolName, String requestJson,
-            String responseJson, String status, String errorMessage, Instant startedAt, Instant finishedAt) {}
+            String responseJson, String status, String errorMessage, Instant startedAt, Instant finishedAt,
+            String spanId, String parentSpanId) {}
 
     record TraceEventView(long id, String eventId, Long runId, String traceId, String spanId, Integer seq,
             String type, String name, String status, String payloadJson, Instant createdAt) {}

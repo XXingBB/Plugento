@@ -40,6 +40,7 @@ import {
   Form,
   HistoryOutlined,
   Input,
+  InputNumber,
   Layout,
   List,
   LockOutlined,
@@ -275,6 +276,18 @@ type ExternalAgentForm = {
   enabled?: boolean;
 };
 type UsageSummary = { requests: number; promptTokens: number; completionTokens: number; avgLatencyMs: number };
+type TraceSettingsView = {
+  traceEnabled: boolean;
+  samplingEnabled: boolean;
+  samplingRate: number;
+  enqueuedCount: number;
+  droppedCount: number;
+  sampledOutCount: number;
+  writtenMessages: number;
+  failedBatches: number;
+  lastBatchLatencyMs: number;
+  averageBatchLatencyMs: number;
+};
 type UsageRecordView = {
   id: number;
   runId: number | null;
@@ -295,6 +308,8 @@ type RunStepView = {
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
 };
 
 type TraceEventView = {
@@ -559,6 +574,36 @@ function computeWaterfall(run: RunAdminView, steps: RunStepView[]) {
       ? Math.max(...ends)
       : start + 1;
   return { start, total: Math.max(1, end - start) };
+}
+
+function computeStepDepths(steps: RunStepView[]): Map<string, number> {
+  const bySpanId = new Map<string, RunStepView>();
+  for (const step of steps) {
+    if (step.spanId) bySpanId.set(step.spanId, step);
+  }
+  const memo = new Map<string, number>();
+  const depthOf = (step: RunStepView, seen: Set<string>): number => {
+    if (!step.spanId) return 0;
+    const cached = memo.get(step.spanId);
+    if (cached !== undefined) return cached;
+    if (seen.has(step.spanId) || !step.parentSpanId) {
+      memo.set(step.spanId, 0);
+      return 0;
+    }
+    const parent = bySpanId.get(step.parentSpanId);
+    if (!parent) {
+      memo.set(step.spanId, 0);
+      return 0;
+    }
+    const nextSeen = new Set(seen);
+    nextSeen.add(step.spanId);
+    const depth = depthOf(parent, nextSeen) + 1;
+    memo.set(step.spanId, depth);
+    return depth;
+  };
+  const out = new Map<string, number>();
+  for (const step of steps) out.set(String(step.id), depthOf(step, new Set()));
+  return out;
 }
 
 function formatNumber(value?: number | null): string {
@@ -1170,6 +1215,9 @@ export default function App() {
   const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<SkillAdminView | null>(null);
   const [usageSummary, setUsageSummary] = useState<UsageSummary | null>(null);
+  const [traceSettings, setTraceSettings] = useState<TraceSettingsView | null>(null);
+  const [traceRateDraft, setTraceRateDraft] = useState('');
+  const [traceSettingsSaving, setTraceSettingsSaving] = useState(false);
   const [runDetailOpen, setRunDetailOpen] = useState(false);
   const [runDetailLoading, setRunDetailLoading] = useState(false);
   const [runDetailId, setRunDetailId] = useState<number | null>(null);
@@ -1224,6 +1272,16 @@ export default function App() {
     apiRequest<UsageSummary>('/api/v1/admin/usage/summary', token)
       .then(setUsageSummary)
       .catch((e) => message.error(e instanceof Error ? e.message : '加载用量统计失败'));
+  }, [tab, token, reloadKey, message]);
+
+  useEffect(() => {
+    if (tab !== 'runs' || !token) return;
+    apiRequest<TraceSettingsView>('/api/v1/admin/trace/settings', token)
+      .then((settings) => {
+        setTraceSettings(settings);
+        setTraceRateDraft(String(Math.round(settings.samplingRate * 100)));
+      })
+      .catch((e) => message.error(e instanceof Error ? e.message : '加载运行追踪设置失败'));
   }, [tab, token, reloadKey, message]);
 
   useEffect(() => {
@@ -1334,6 +1392,25 @@ export default function App() {
 
   function reload() {
     setReloadKey((key) => key + 1);
+  }
+
+  async function saveTraceSettings(patch: { samplingEnabled?: boolean; samplingRate?: number }) {
+    if (!token) return;
+    setTraceSettingsSaving(true);
+    try {
+      const result = await apiRequest<TraceSettingsView>('/api/v1/admin/trace/settings', token, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      setTraceSettings(result);
+      setTraceRateDraft(String(Math.round(result.samplingRate * 100)));
+      message.success('运行追踪设置已保存');
+      reload();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存运行追踪设置失败');
+    } finally {
+      setTraceSettingsSaving(false);
+    }
   }
 
   async function fetchPage<T>(
@@ -2264,6 +2341,7 @@ export default function App() {
   const skillName = (key: string) =>
     agentSkills.find((skill) => skill.key === key)?.name ?? key;
   const waterfall = runTrace ? computeWaterfall(runTrace.run, runTrace.steps) : null;
+  const stepDepths = runTrace ? computeStepDepths(runTrace.steps) : new Map<string, number>();
   const gatewayPluginChosenServer =
     gatewayPluginServers?.find((server) => server.ref === gatewayPluginServerRef) ?? null;
 
@@ -3037,17 +3115,63 @@ export default function App() {
         )}
 
         {tab === 'runs' && (
-          <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">
-            <PagedTable<RunAdminView>
-              rowKey="id"
-              columns={runColumns}
-              search={false}
-              options={false}
-              params={reloadParams}
-              request={(params) => fetchPage<RunAdminView>('/api/v1/admin/runs', params)}
-              scroll={{ x: 980 }}
-            />
-          </ListPanel>
+          <Flex vertical gap={16}>
+            {traceSettings && (
+              <Card
+                size="small"
+                title="运行追踪"
+                extra={<Typography.Text type="secondary">采样设置保存在 workspace_settings，重启后仍生效</Typography.Text>}
+              >
+                <Flex vertical gap={12}>
+                  <Space wrap size={24}>
+                    <Space>
+                      <Typography.Text>采样开关</Typography.Text>
+                      <Switch
+                        checked={traceSettings.samplingEnabled}
+                        loading={traceSettingsSaving}
+                        disabled={!traceSettings.traceEnabled}
+                        onChange={(checked) => void saveTraceSettings({ samplingEnabled: checked })}
+                      />
+                    </Space>
+                    <Space>
+                      <Typography.Text>采样率</Typography.Text>
+                      <InputNumber
+                        min={0}
+                        max={100}
+                        value={traceRateDraft === '' ? null : Number(traceRateDraft)}
+                        onChange={(value) => setTraceRateDraft(value == null ? '' : String(value))}
+                        addonAfter="%"
+                        style={{ width: 120 }}
+                      />
+                      <Button
+                        loading={traceSettingsSaving}
+                        onClick={() => void saveTraceSettings({ samplingRate: Number(traceRateDraft) / 100 })}
+                      >
+                        保存采样率
+                      </Button>
+                    </Space>
+                  </Space>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    入队 {formatNumber(traceSettings.enqueuedCount)} · 丢弃 {formatNumber(traceSettings.droppedCount)} ·
+                    采样丢弃 {formatNumber(traceSettings.sampledOutCount)} · 已写入 {formatNumber(traceSettings.writtenMessages)} ·
+                    失败批 {formatNumber(traceSettings.failedBatches)} · 最近写入 {traceSettings.lastBatchLatencyMs} ms ·
+                    平均写入 {traceSettings.averageBatchLatencyMs} ms
+                  </Typography.Text>
+                </Flex>
+              </Card>
+            )}
+            <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">
+              <PagedTable<RunAdminView>
+                rowKey="id"
+                columns={runColumns}
+                search={false}
+                options={false}
+                params={reloadParams}
+                request={(params) => fetchPage<RunAdminView>('/api/v1/admin/runs', params)}
+                scroll={{ x: 980 }}
+              />
+            </ListPanel>
+          </Flex>
         )}
 
         {tab === 'usage' && (
@@ -3571,6 +3695,7 @@ export default function App() {
                         <Flex vertical gap={16}>
                           <div className="plugento-waterfall">
                             {runTrace.steps.map((step) => {
+                              const depth = stepDepths.get(String(step.id)) ?? 0;
                               const startMs = step.startedAt ? new Date(step.startedAt).getTime() : NaN;
                               const offset = waterfall && Number.isFinite(startMs)
                                 ? Math.max(0, Math.min(waterfall.total, startMs - waterfall.start))
@@ -3582,8 +3707,8 @@ export default function App() {
                               const color = step.status === 'SUCCESS' ? '#2563eb' : step.status === 'FAILED' ? '#dc2626' : '#d97706';
                               return (
                                 <div key={step.id} className="plugento-waterfall-row">
-                                  <div className="plugento-waterfall-label">
-                                    #{step.seq} {step.type}
+                                  <div className="plugento-waterfall-label" style={{ paddingLeft: 8 + depth * 16 }}>
+                                    {depth > 0 ? '↳ ' : ''}#{step.seq} {step.type}
                                     {step.toolName ? ` · ${step.toolName}` : ''}
                                   </div>
                                   <div className="plugento-waterfall-track">
