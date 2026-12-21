@@ -21,6 +21,7 @@ public class TraceProperties {
     private int batchSize = 200;
     private long flushIntervalMs = 200;
     private long pollTimeoutMs = 200;
+    private long pendingReclaimIntervalMs = 30000;
     private int rawRetentionDays = 7;
     private int spanRetentionDays = 30;
     private int runRetentionDays = 90;
@@ -133,6 +134,14 @@ public class TraceProperties {
 
     public void setPollTimeoutMs(long pollTimeoutMs) {
         this.pollTimeoutMs = pollTimeoutMs;
+    }
+
+    public long getPendingReclaimIntervalMs() {
+        return pendingReclaimIntervalMs;
+    }
+
+    public void setPendingReclaimIntervalMs(long pendingReclaimIntervalMs) {
+        this.pendingReclaimIntervalMs = pendingReclaimIntervalMs;
     }
 
     public int getRawRetentionDays() {
