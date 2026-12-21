@@ -100,6 +100,32 @@ class ExtensionManagerMcpTest {
                 """, "仅支持 kind=tool-plugin");
     }
 
+    @Test
+    @DisplayName("unregisterPlugin：卸载安装副本后恢复 extensionsDir 下同 id 的目录插件")
+    void unregisterRestoresDirectoryCopy() throws IOException {
+        String manifest = """
+                {"apiVersion":"plugento/v1","id":"same-id","name":"同名插件","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv"}}
+                """;
+        Path source = tempDir.resolve("same-id");
+        Files.createDirectories(source);
+        Files.writeString(source.resolve("plugin.json"), manifest, StandardCharsets.UTF_8);
+        ExtensionManager manager = manager();
+        manager.loadPluginDirectory(source);
+        Path installed = tempDir.resolve("installed").resolve("same-id");
+        Files.createDirectories(installed);
+        Files.writeString(installed.resolve("plugin.json"), manifest, StandardCharsets.UTF_8);
+        manager.loadPluginDirectory(installed);
+        assertThat(manager.isInstalled("same-id")).isTrue();
+
+        ExtensionManager.LoadedPlugin restored = manager.unregisterPlugin("same-id");
+
+        assertThat(restored).isNotNull();
+        assertThat(restored.directory()).isEqualTo(source.toAbsolutePath().normalize());
+        assertThat(manager.isInstalled("same-id")).isFalse();
+        assertThat(manager.loadedPlugin("same-id")).isPresent();
+    }
+
     private void assertRejected(String manifest, String messagePart) throws IOException {
         Path dir = writePlugin(manifest);
         assertThatThrownBy(() -> manager().loadPluginDirectory(dir))

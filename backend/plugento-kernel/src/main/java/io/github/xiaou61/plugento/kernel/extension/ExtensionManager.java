@@ -135,9 +135,18 @@ public class ExtensionManager {
         return plugin.directory().toAbsolutePath().normalize().startsWith(root);
     }
 
-    public void unregisterPlugin(String extensionId) {
+    /**
+     * 卸载管理端安装的插件后清理内存态登记；若 extensionsDir 下仍有同 id 的目录插件，重新加载并返回它。
+     */
+    public LoadedPlugin unregisterPlugin(String extensionId) {
         plugins.remove(extensionId);
         manifests.remove(extensionId);
+        Path directory = Path.of(extensionsDir).toAbsolutePath().normalize().resolve(extensionId).normalize();
+        if (directory.startsWith(Path.of(extensionsDir).toAbsolutePath().normalize())
+                && Files.isRegularFile(directory.resolve("plugin.json"))) {
+            return loadPluginDirectory(directory);
+        }
+        return null;
     }
 
     private LoadedPlugin parsePlugin(Path dir, Path manifestFile) {

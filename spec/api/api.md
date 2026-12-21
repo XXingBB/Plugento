@@ -52,7 +52,7 @@
 | POST | `/api/v1/extensions/gateway` | 从 MCP 网关目录生成插件接入包并安装：`{id,name,description?,serverRef,tools?,trustLevel?}`（`trustLevel` 仅 `community`/`verified`，默认 `community`；`tools` 空表示 `"*"`）；经网关校验 `serverRef`/白名单工具；审计 `extension.install` |
 | PATCH | `/api/v1/extensions/{extensionId}` | `{enabled}` 启停 |
 | POST | `/api/v1/extensions/install` | multipart zip（≤20MB）；审计 `extension.install`；归档版本；网关插件安装时校验 `serverRef` 与白名单工具 |
-| DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：删除安装记录、配置与版本归档，注销工具并清理安装目录；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
+| DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：仅当其他 workspace 无该扩展安装记录时允许（否则 400）；删除本 workspace 的安装记录、配置与版本归档，注销工具并清理安装目录；同 id 的目录插件重新加载；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
 | GET | `/api/v1/extensions/{extensionId}/config` | 配置 schema + 普通值回显 + `configuredSecrets`（secret 不回显） |
 | PUT | `/api/v1/extensions/{extensionId}/config` | `{values:{key:value}}`；secret 留空保持；审计 `extension.config.update`；保存后重置插件连接使新 env 生效 |
 | GET | `/api/v1/extensions/{extensionId}/logs?tail=200` | 运行状态/连接状态/lastError/stderr 环形日志（≤500 行） |
