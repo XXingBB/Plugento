@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 最后更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 最后更新：2026-12-21
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -22,7 +22,8 @@ spec/
 ├── agents/
 │   └── agents-and-skills.md          多 Agent、Agent 市场、技能市场与技能组合
 ├── extensions/
-│   └── extensions-and-slots.md       插件清单、配置注入、zip 生命周期、槽位绑定、多语言 SDK
+│   ├── extensions-and-slots.md       插件清单、配置注入、zip 生命周期、槽位绑定、多语言 SDK
+│   └── mcp-gateway-plugin-spec.md    （Draft）MCP 网关接入下的插件规范：接入包清单、Agent 工具范围
 ├── operations/
 │   ├── audit-and-tracing.md          操作审计、运行追踪、采样、OTLP、Trace UI
 │   ├── security-and-config.md        认证授权、加密脱敏、上传校验、环境变量
@@ -45,10 +46,11 @@ spec/
 | `frontend/` | [ux.md](frontend/ux.md) | 简约白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
 | `agents/` | [agents-and-skills.md](agents/agents-and-skills.md) | AgentProfile 模型、5 个 Agent 模板、技能来源与模板、技能组合逻辑、图标上传 |
 | `extensions/` | [extensions-and-slots.md](extensions/extensions-and-slots.md) | 插件 manifest、信任等级、配置加密与注入、安装/回滚、槽位、SDK |
+| `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | （Draft）MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、自研 MCP Server 约定、Agent 级工具范围、待网关确认项 |
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；9 份已采纳决策 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0020（含 1 份 Proposed 草案） |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 
