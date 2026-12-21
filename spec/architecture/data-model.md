@@ -115,7 +115,7 @@ runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
 | `trace_spans` | 7 天后清空 `request_summary/response_summary/attributes_json`；30 天后删除行（`span-retention-days`） |
 | `trace_runs` | 90 天后删除（`run-retention-days`） |
 | 清理调度 | 默认每 30 分钟执行一次（`cleanup-interval-minutes`） |
-| `audit_logs` | 当前不自动清理（长期保留，后续如需归档另行定义） |
+| `audit_logs` | `PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=不清理）>0 时由 `AuditLogRetentionScheduler` 定时删除过期行 |
 | 业务 `runs/messages/files` 等 | 由业务删除接口或运维归档处理 |
 
 ## 4. 迁移规则

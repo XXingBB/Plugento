@@ -9,6 +9,7 @@
 | 模块 | 测试 | 覆盖 |
 | --- | --- | --- |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
+| `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库 |
 | `plugento-builtin-harness` | `AcpHarnessEngineTest` | ACP 外部 Harness 适配 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
@@ -142,7 +143,7 @@ cd backend && mvn -B -DskipTests package
 - 压测脚本、性能基线与 SLO 未建立（计划见 `.agent/topics/agent-run-tracing.md` 第 6 节）。
 - 前端缺少自动化单测/E2E 脚本入库（当前以构建检查 + 部署后浏览器自测为主）。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
-- 审计日志尚无自动归档/清理策略。
+- 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 
 ## 8. 固定架构检查（防 AI 生成代码跑偏）
 
