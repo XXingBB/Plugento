@@ -4,8 +4,12 @@
 import assert from 'node:assert/strict';
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:8080';
-const USERNAME = process.env.E2E_USERNAME || 'admin';
-const PASSWORD = process.env.E2E_PASSWORD || 'plugento-dev';
+const USERNAME = process.env.E2E_USERNAME;
+const PASSWORD = process.env.E2E_PASSWORD;
+if (!USERNAME || !PASSWORD) {
+  console.error('E2E_USERNAME and E2E_PASSWORD environment variables are required');
+  process.exit(2);
+}
 
 async function json(response) {
   const text = await response.text();
