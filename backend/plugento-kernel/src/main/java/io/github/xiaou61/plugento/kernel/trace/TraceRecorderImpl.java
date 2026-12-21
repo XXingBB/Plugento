@@ -159,7 +159,8 @@ public class TraceRecorderImpl implements TraceRecorder {
      * 健康流量明细按 trace_id 哈希做确定性 Head 采样，保证同一 trace 的采样结果一致。
      */
     private boolean shouldKeep(String kind, Map<String, Object> data) {
-        if (!properties.isSamplingEnabled() || properties.getSamplingRate() >= 1.0) {
+        TraceProperties.SamplingPolicy policy = properties.samplingPolicy();
+        if (!policy.enabled() || policy.rate() >= 1.0) {
             return true;
         }
         if ("run".equals(kind)) {
@@ -170,20 +171,19 @@ public class TraceRecorderImpl implements TraceRecorder {
             if (type.startsWith("run.") || type.startsWith("confirmation.") || "error".equals(type)) {
                 return true;
             }
-            return traceSampled(data);
+            return traceSampled(data, policy.rate());
         }
         if ("span".equals(kind)) {
             String status = String.valueOf(data.getOrDefault("status", ""));
             if (!"SUCCESS".equals(status)) {
                 return true;
             }
-            return traceSampled(data);
+            return traceSampled(data, policy.rate());
         }
         return true;
     }
 
-    private boolean traceSampled(Map<String, Object> data) {
-        double rate = properties.getSamplingRate();
+    private boolean traceSampled(Map<String, Object> data, double rate) {
         if (rate <= 0.0) {
             return false;
         }

@@ -64,6 +64,21 @@ class TraceAdminSettingsIntegrationTest {
                     "SELECT COUNT(*) FROM workspace_settings WHERE workspace_id = 0 AND setting_key = 'trace.sampling'",
                     Long.class)).isEqualTo(1L);
 
+            // 模拟另一副本写入共享行：本进程每 2s 轮询应最终应用
+            jdbcTemplate.update("""
+                    UPDATE workspace_settings SET value_json = ?, updated_at = NOW(3)
+                    WHERE workspace_id = 0 AND setting_key = 'trace.sampling'
+                    """, "{\"samplingEnabled\":true,\"samplingRate\":0.25}");
+            double observed = -1;
+            long deadline = System.currentTimeMillis() + 4_000;
+            while (System.currentTimeMillis() < deadline) {
+                observed = JSON.readTree(send("GET", "/api/v1/admin/trace/settings", null, token).body())
+                        .path("samplingRate").asDouble();
+                if (Math.abs(observed - 0.25) < 1e-9) break;
+                Thread.sleep(200);
+            }
+            assertThat(observed).isEqualTo(0.25);
+
             HttpResponse<String> bad = send("PUT", "/api/v1/admin/trace/settings",
                     Map.of("samplingRate", 1.5), token);
             assertThat(bad.statusCode()).isEqualTo(400);

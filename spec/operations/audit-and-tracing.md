@@ -103,7 +103,7 @@ HTTP 请求
 
 - 配置：`PLUGENTO_TRACE_SAMPLING_ENABLED`（默认 `true`）、`PLUGENTO_TRACE_SAMPLING_RATE`（默认 `0.2`）。
 - 策略：按 `trace_id` 哈希做确定性 Head 采样，同一条 trace 的判定稳定；**始终保留**：`trace_runs` 摘要、`run.*`/`confirmation.*`/`error` 等关键事件、任何非 `SUCCESS` span（失败/拒绝/取消/UNSET 均保留）；健康且 `SUCCESS` 的 span 只有命中采样才写入，未命中丢弃。
-- 管理端：管理端「运行记录」页顶部「运行追踪」卡片可查看 `GET /api/v1/admin/trace/settings` 的采样设置与进程内指标（enqueued/dropped/sampledOut/writtenMessages/failedBatches/上下批延迟），并通过 `PUT /api/v1/admin/trace/settings` 修改 `samplingEnabled` / `samplingRate`（0~1）；写入 `workspace_settings(workspace_id=0, setting_key=trace.sampling)`，重启后仍生效，审计 `trace.settings.update`。
+- 管理端：管理端「运行记录」页顶部「运行追踪」卡片可查看 `GET /api/v1/admin/trace/settings` 的采样设置与进程内指标（enqueued/dropped/sampledOut/writtenMessages/failedBatches/上下批延迟），并通过 `PUT /api/v1/admin/trace/settings` 修改 `samplingEnabled` / `samplingRate`（0~1）；写入 `workspace_settings(workspace_id=0, setting_key=trace.sampling)`，重启后仍生效，审计 `trace.settings.update`。其他副本每 2s 轮询该行并应用（最多 2s 收敛）；采样判定读取 `TraceProperties.samplingPolicy()` 原子快照，避免并发更新读到半状态（见 ADR-0022）。
 
 ### 9. OTLP 接入
 

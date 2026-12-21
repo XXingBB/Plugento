@@ -27,8 +27,8 @@ public class TraceProperties {
     private int cleanupIntervalMinutes = 30;
     private String otlpApiKey = "";
     private long otlpDefaultWorkspaceId = 1L;
-    private boolean samplingEnabled = true;
-    private double samplingRate = 1.0;
+    private volatile boolean samplingEnabled = true;
+    private volatile double samplingRate = 1.0;
     private int otlpGrpcPort = 4317;
 
     public boolean isEnabled() {
@@ -183,19 +183,31 @@ public class TraceProperties {
         this.otlpDefaultWorkspaceId = otlpDefaultWorkspaceId;
     }
 
-    public boolean isSamplingEnabled() {
+    public record SamplingPolicy(boolean enabled, double rate) {}
+
+    public synchronized SamplingPolicy samplingPolicy() {
+        return new SamplingPolicy(samplingEnabled, samplingRate);
+    }
+
+    /** 一次写入开关与采样率，供管理端在并发读写时提供原子快照。 */
+    public synchronized void applySamplingPolicy(boolean enabled, double rate) {
+        this.samplingEnabled = enabled;
+        this.samplingRate = Math.max(0.0, Math.min(1.0, rate));
+    }
+
+    public synchronized boolean isSamplingEnabled() {
         return samplingEnabled;
     }
 
-    public void setSamplingEnabled(boolean samplingEnabled) {
+    public synchronized void setSamplingEnabled(boolean samplingEnabled) {
         this.samplingEnabled = samplingEnabled;
     }
 
-    public double getSamplingRate() {
+    public synchronized double getSamplingRate() {
         return samplingRate;
     }
 
-    public void setSamplingRate(double samplingRate) {
+    public synchronized void setSamplingRate(double samplingRate) {
         this.samplingRate = Math.max(0.0, Math.min(1.0, samplingRate));
     }
 

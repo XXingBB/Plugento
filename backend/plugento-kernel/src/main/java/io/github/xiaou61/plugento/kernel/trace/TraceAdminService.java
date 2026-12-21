@@ -5,10 +5,15 @@ import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.TraceAdminApi;
 import io.github.xiaou61.plugento.kernel.persistence.WorkspaceSettingMapper;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -22,11 +27,18 @@ public class TraceAdminService implements TraceAdminApi {
     private static final Logger log = LoggerFactory.getLogger(TraceAdminService.class);
     private static final long GLOBAL_WORKSPACE_ID = 0L;
     private static final String SETTING_KEY = "trace.sampling";
+    private static final long REFRESH_INTERVAL_MS = 2_000L;
 
     private final TraceProperties properties;
     private final TraceRecorderImpl recorder;
     private final TraceWorker worker;
     private final WorkspaceSettingMapper settingMapper;
+    private final ScheduledExecutorService refresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "plugento-trace-settings-refresh");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile String lastAppliedJson;
 
     public TraceAdminService(TraceProperties properties, TraceRecorderImpl recorder,
             TraceWorker worker, WorkspaceSettingMapper settingMapper) {
@@ -37,19 +49,38 @@ public class TraceAdminService implements TraceAdminApi {
     }
 
     @PostConstruct
-    void loadPersisted() {
+    void start() {
+        refreshFromStore();
+        refresher.scheduleWithFixedDelay(
+                this::refreshFromStore, REFRESH_INTERVAL_MS, REFRESH_INTERVAL_MS, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void stop() {
+        refresher.shutdownNow();
+    }
+
+    /**
+     * 轮询共享 workspace_settings 行并应用到本进程，使多副本在任一节点 PUT 后最多 2s 内收敛。
+     */
+    void refreshFromStore() {
         List<String> values = settingMapper.findValue(GLOBAL_WORKSPACE_ID, SETTING_KEY);
         if (values == null || values.isEmpty() || values.get(0) == null || values.get(0).isBlank()) {
             return;
         }
+        String raw = values.get(0);
+        if (Objects.equals(raw, lastAppliedJson)) {
+            return;
+        }
         try {
-            JsonNode node = Json.mapper().readTree(values.get(0));
-            if (node.path("samplingEnabled").isBoolean()) {
-                properties.setSamplingEnabled(node.path("samplingEnabled").asBoolean());
-            }
-            if (node.path("samplingRate").isNumber()) {
-                properties.setSamplingRate(node.path("samplingRate").asDouble());
-            }
+            JsonNode node = Json.mapper().readTree(raw);
+            TraceProperties.SamplingPolicy current = properties.samplingPolicy();
+            boolean enabled = node.path("samplingEnabled").isBoolean()
+                    ? node.path("samplingEnabled").asBoolean() : current.enabled();
+            double rate = node.path("samplingRate").isNumber()
+                    ? node.path("samplingRate").asDouble() : current.rate();
+            properties.applySamplingPolicy(enabled, rate);
+            lastAppliedJson = raw;
         } catch (Exception e) {
             log.warn("读取追踪采样设置失败，使用环境变量默认值：{}", e.getMessage());
         }
@@ -57,10 +88,11 @@ public class TraceAdminService implements TraceAdminApi {
 
     @Override
     public TraceSettingsView settings() {
+        TraceProperties.SamplingPolicy policy = properties.samplingPolicy();
         return new TraceSettingsView(
                 properties.isEnabled(),
-                properties.isSamplingEnabled(),
-                properties.getSamplingRate(),
+                policy.enabled(),
+                policy.rate(),
                 recorder.enqueuedCount(),
                 recorder.droppedCount(),
                 recorder.sampledOutCount(),
@@ -79,25 +111,23 @@ public class TraceAdminService implements TraceAdminApi {
         if (samplingRate != null && (samplingRate < 0.0 || samplingRate > 1.0)) {
             throw new IllegalArgumentException("samplingRate 必须在 0~1 之间");
         }
-        boolean beforeEnabled = properties.isSamplingEnabled();
-        double beforeRate = properties.getSamplingRate();
-        if (samplingEnabled != null) {
-            properties.setSamplingEnabled(samplingEnabled);
-        }
-        if (samplingRate != null) {
-            properties.setSamplingRate(samplingRate);
-        }
+        TraceProperties.SamplingPolicy beforePolicy = properties.samplingPolicy();
+        boolean nextEnabled = samplingEnabled == null ? beforePolicy.enabled() : samplingEnabled;
+        double nextRate = samplingRate == null ? beforePolicy.rate() : samplingRate;
+        properties.applySamplingPolicy(nextEnabled, nextRate);
         Map<String, Object> before = new LinkedHashMap<>();
-        before.put("samplingEnabled", beforeEnabled);
-        before.put("samplingRate", beforeRate);
+        before.put("samplingEnabled", beforePolicy.enabled());
+        before.put("samplingRate", beforePolicy.rate());
         Map<String, Object> after = new LinkedHashMap<>();
-        after.put("samplingEnabled", properties.isSamplingEnabled());
-        after.put("samplingRate", properties.getSamplingRate());
+        after.put("samplingEnabled", nextEnabled);
+        after.put("samplingRate", nextRate);
         AuditChanges.record("traceSettings", before, after);
         Map<String, Object> stored = new LinkedHashMap<>();
-        stored.put("samplingEnabled", properties.isSamplingEnabled());
-        stored.put("samplingRate", properties.getSamplingRate());
-        settingMapper.upsert(GLOBAL_WORKSPACE_ID, SETTING_KEY, Json.stringify(stored), Instant.now());
+        stored.put("samplingEnabled", nextEnabled);
+        stored.put("samplingRate", nextRate);
+        String json = Json.stringify(stored);
+        settingMapper.upsert(GLOBAL_WORKSPACE_ID, SETTING_KEY, json, Instant.now());
+        lastAppliedJson = json;
         return settings();
     }
 }
