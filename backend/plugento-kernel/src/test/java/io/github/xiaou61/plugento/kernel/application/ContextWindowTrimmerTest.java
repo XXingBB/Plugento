@@ -17,7 +17,7 @@ class ContextWindowTrimmerTest {
                 new ChatMessage("user", "a".repeat(800)),
                 new ChatMessage("assistant", "b".repeat(800)),
                 new ChatMessage("user", "c".repeat(800)));
-        List<ChatMessage> out = ContextWindowTrimmer.trim(messages, 3000);
+        List<ChatMessage> out = ContextWindowTrimmer.trim(messages, 2000);
         assertThat(out).hasSize(2);
         assertThat(out.get(0).content()).startsWith("b");
         assertThat(out.get(out.size() - 1).content()).startsWith("c");

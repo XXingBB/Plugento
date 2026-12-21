@@ -256,7 +256,9 @@ public class ChatService implements ChatApi {
         activeRuns.put(run.id, active);
 
         List<ChatMessage> history = contextBuilder.toChatMessages(messageMapper.listBySession(sessionId));
-        history = ContextWindowTrimmer.trim(history, resolveContextWindow(workspaceId, agentProfile));
+        if (nativeRun) {
+            history = ContextWindowTrimmer.trim(history, resolveContextWindow(workspaceId, agentProfile));
+        }
         String traceId = TraceIds.traceId(run.id);
         active.workspaceId = workspaceId;
         active.sessionId = sessionId;

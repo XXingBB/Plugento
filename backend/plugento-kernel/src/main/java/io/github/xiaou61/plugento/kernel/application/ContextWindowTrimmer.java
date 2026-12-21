@@ -8,8 +8,6 @@ import java.util.List;
 public final class ContextWindowTrimmer {
 
     public static final int DEFAULT_CONTEXT_WINDOW = 128_000;
-    private static final int RESERVED_OUTPUT_TOKENS = 1024;
-
     private ContextWindowTrimmer() {}
 
     public static List<ChatMessage> trim(List<ChatMessage> messages, Integer contextWindow) {
@@ -17,7 +15,7 @@ public final class ContextWindowTrimmer {
             return messages == null ? List.of() : messages;
         }
         int window = contextWindow == null || contextWindow <= 0 ? DEFAULT_CONTEXT_WINDOW : contextWindow;
-        int budget = Math.max(1, window - RESERVED_OUTPUT_TOKENS);
+        int budget = Math.max(1, (int) (window * 0.8));
         List<ChatMessage> out = new ArrayList<>();
         int used = 0;
         for (int i = messages.size() - 1; i >= 0; i--) {
