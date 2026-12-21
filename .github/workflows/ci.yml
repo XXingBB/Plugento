@@ -112,3 +112,6 @@ jobs:
           python-version: '3.12'
       - name: Python plugin SDK syntax check
         run: python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py
+      - name: Python plugin init scaffold test
+        working-directory: sdk/plugin-sdk-python
+        run: python -m unittest test_plugin_init.py

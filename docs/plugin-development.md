@@ -71,6 +71,7 @@ plugins/<id>/
 ## 4. Python SDK 与模板
 
 - SDK：`sdk/plugin-sdk-python/plugento_sdk.py`（处理 `initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`）
+- 脚手架：`python sdk/plugin-sdk-python/plugento_init.py my-plugin --name "我的插件" --dir plugins/my-plugin` 生成 `plugin.json` / `server.py` / `skills/example.md`（`--force` 覆盖）
 - 模板：`plugins/_template/`（复制为 `plugins/<你的 id>/` 后修改）
 - 示例：
   - `plugins/excel/`：Excel / CSV 对账插件（4 个工具 + 技能「两表对账」，`trustLevel: verified`）
