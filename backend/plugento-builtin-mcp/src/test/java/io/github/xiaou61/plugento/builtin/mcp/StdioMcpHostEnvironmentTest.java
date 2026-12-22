@@ -16,11 +16,25 @@ class StdioMcpHostEnvironmentTest {
         builder.environment().put("JAVA_HOME", "C:\\java");
         builder.environment().put("OPENAI_API_KEY", "secret");
 
-        StdioMcpHost.applySafeEnvironment(builder, Map.of("PLUGENTO_CONFIG_x", "1"));
+        new StdioMcpHost().applySafeEnvironment(builder, Map.of("PLUGENTO_CONFIG_x", "1"));
 
         assertThat(builder.environment())
                 .containsEntry("PATH", "C:\\safe")
                 .containsEntry("PLUGENTO_CONFIG_x", "1")
                 .doesNotContainKeys("JAVA_HOME", "OPENAI_API_KEY");
+    }
+
+    @Test
+    @DisplayName("PLUGENTO_PLUGIN_ENV_PASSTHROUGH 的逗号项会 trim 去重并生效")
+    void normalizesPassthroughEntries() {
+        ProcessBuilder builder = new ProcessBuilder("python", "-c", "pass");
+        builder.environment().put("FOO", "1");
+        builder.environment().put("BAR", "2");
+        builder.environment().put("BAZ", "3");
+
+        new StdioMcpHost(" FOO, BAR,FOO ").applySafeEnvironment(builder, Map.of());
+
+        assertThat(builder.environment()).containsEntry("FOO", "1").containsEntry("BAR", "2")
+                .doesNotContainKey("BAZ");
     }
 }
