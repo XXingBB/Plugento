@@ -106,6 +106,14 @@ func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "serverRef 与 tool 不能为空")
 		return
 	}
+	g.serveToolsCall(w, r, req)
+}
+
+// serveToolsCall 承接数据面 tools/call 与管理端「试调用」：统一经过限流、熔断、凭据/OAuth、产物回调、调用日志与 SSE 事件。
+func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req callRequest) {
+	if len(req.Arguments) == 0 || strings.TrimSpace(string(req.Arguments)) == "null" {
+		req.Arguments = json.RawMessage("{}")
+	}
 	server, err := g.store.GetServerByRef(req.ServerRef)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

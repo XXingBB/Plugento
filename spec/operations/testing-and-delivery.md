@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
 | `plugento-kernel` | `ContextWindowTrimmerTest`（3） | 上下文窗口预算裁剪、超长最新消息截断、未超预算原样保留 |
+| `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库 |
 | `plugento-builtin-harness` | `AcpHarnessEngineTest` | ACP 外部 Harness 适配 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
@@ -28,6 +29,7 @@
 | `ModularityTest` | 2 | 模块依赖规则、无环、跨模块仅 api 包 |
 | `TraceIntegrationTest` | 4 | OTLP JSON、OTLP Protobuf、采样（保留/丢弃）、retention 清理 |
 | `TraceGrpcIntegrationTest` | 1 | gRPC OTLP 鉴权与入库 |
+| `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `ExternalAgentIntegrationTest` | 1 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/工具/权限请求）、SSE、审计、底座停用后创建会话 400 与清理 |
 | `GatewayAdminProxyIntegrationTest` | 1 | 网关管理无感代理：`model-gateway` 能力清单、匿名 401、Cookie 会话转发、后端注入内部 Token、写请求透传、SSE 透传、未知路径 404 |
 | `SessionAuthIntegrationTest` | 1 | 服务端会话：HttpOnly/SameSite Cookie、库内只存哈希、空闲超时后 401 并吊销会话 |
@@ -139,10 +141,10 @@ cd backend && mvn -B -DskipTests package
 
 ## 7. 当前测试与交付缺口
 
-- 压测脚本、性能基线与 SLO 未建立（计划见 `.agent/topics/agent-run-tracing.md` 第 6 节）。
+- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
 - 前端缺少自动化单测/E2E 脚本入库（当前以构建检查 + 部署后浏览器自测为主）。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
-- 审计日志尚无自动归档/清理策略。
+- 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 
 ## 8. 固定架构检查（防 AI 生成代码跑偏）
 
