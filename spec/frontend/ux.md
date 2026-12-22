@@ -68,6 +68,8 @@ frontend/
 
 工作模式：顶栏 `Segmented`「办公模式」（默认）/「编码模式」切换写入 `localStorage` 的 `plugento.workbench.workMode`；办公模式把工具调用折叠为业务可懂的「数据改动：已生成文件「xxx」」等摘要（不暴露原始参数 JSON），编码模式保留 Codex 式原始工具名 + 可展开参数块。
 
+办公模式的内置摘要只对完整 `BUILTIN_TOOL_TITLES` 白名单生效（`excel__*` / `excel-gateway__*` / `report-tools__format_summary` / `mock-erp__make_artifact`）；非白名单工具（含 `custom-tools__write_result` 等同名后缀碰撞）保留原始 `toolName` + 参数项名摘要，不得冒用内置步骤名。
+
 交互流程：登录 → 加载 `/agents`、`/skills`、最近 100 条会话并按 Agent 分组 → 新建或打开会话 → 输入/选技能/传附件 → `POST /sessions/{id}/runs` → 订阅 `GET /runs/{id}/events` SSE，按事件类型更新消息、工具卡片、确认卡、产物 → `run.finished` 结束并刷新会话列表。确认卡使用严格策略时必现，未确认前 Run 停留 `WAITING_CONFIRMATION`。
 
 运行底座：Agent 卡片对 `runtimeKind !== 'NATIVE'` 的 Agent 显示「外部」标签；新建会话始终发送 `agentProfileId`（顶部「新会话」用当前 Agent，卡片上的 `+` 直接在该 Agent 下创建）；顶栏展示 `外部 Agent · 底座：<runtimeKind>`，隐藏技能标签并提示由 Docker 云端沙箱独立执行；流式回复与 ACP 工具卡片复用同一消息流/执行过程组件。
