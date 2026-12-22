@@ -163,7 +163,10 @@ function summarizeToolCall(toolName: string, argumentsJson: string): string {
     case 'make_artifact':
       return `已生成文件「${String(args.name || '生成文件')}」`;
     default:
-      return '已完成这一处理步骤';
+      {
+        const keys = Object.keys(args).filter((key) => !/secret|password|token/i.test(key)).slice(0, 5);
+        return `自定义工具「${toolName}」${keys.length ? `（参数项：${keys.join('、')}）` : ''}；可在编码模式查看参数`;
+      }
   }
 }
 
@@ -681,7 +684,7 @@ export default function App() {
 
   const toolChainItems: ThoughtChainItemType[] = toolCards.map((card) => ({
     key: String(card.stepId),
-    title: workMode === 'office' ? (TOOL_TITLES[toolShortName(card.toolName)] ?? '自动处理步骤') : card.toolName,
+    title: workMode === 'office' ? (TOOL_TITLES[toolShortName(card.toolName)] ?? card.toolName) : card.toolName,
     description: card.status === 'running' ? '执行中…' : card.status === 'done' ? '完成' : '失败',
     status: card.status === 'running' ? 'loading' : card.status === 'done' ? 'success' : 'error',
     content:
@@ -989,7 +992,7 @@ export default function App() {
                       title={
                         <Space>
                           <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                          需要确认：{workMode === 'office' ? (TOOL_TITLES[toolShortName(pendingConfirmation.toolName)] ?? '文件操作') : pendingConfirmation.toolName}
+                          需要确认：{workMode === 'office' ? (TOOL_TITLES[toolShortName(pendingConfirmation.toolName)] ?? pendingConfirmation.toolName) : pendingConfirmation.toolName}
                         </Space>
                       }
                     >
