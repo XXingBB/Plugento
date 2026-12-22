@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Agent, FileView, Message, PageResult, Session, SessionDetail, Skill, User } from '@plugento/core';
 import {
   apiLogin,
@@ -97,6 +97,30 @@ function sortByUpdatedDesc(list: Session[]): Session[] {
   return [...list].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
+const LEFT_PANE_WIDTH_KEY = 'plugento.workbench.leftPaneWidth';
+const RIGHT_PANE_WIDTH_KEY = 'plugento.workbench.rightPaneWidth';
+const LEFT_PANE_DEFAULT = 264;
+const RIGHT_PANE_DEFAULT = 292;
+const LEFT_PANE_MIN = 200;
+const LEFT_PANE_MAX = 480;
+const RIGHT_PANE_MIN = 200;
+const RIGHT_PANE_MAX = 560;
+const CENTER_PANE_MIN = 360;
+
+function clampPaneWidth(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function readPaneWidth(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) ? clampPaneWidth(parsed, min, max) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function App() {
   const { token: antdToken } = theme.useToken();
   const [token, setToken] = useState<string | null>(null);
@@ -121,6 +145,12 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [leftPaneWidth, setLeftPaneWidth] = useState(() =>
+    readPaneWidth(LEFT_PANE_WIDTH_KEY, LEFT_PANE_DEFAULT, LEFT_PANE_MIN, LEFT_PANE_MAX),
+  );
+  const [rightPaneWidth, setRightPaneWidth] = useState(() =>
+    readPaneWidth(RIGHT_PANE_WIDTH_KEY, RIGHT_PANE_DEFAULT, RIGHT_PANE_MIN, RIGHT_PANE_MAX),
+  );
 
   const uploading = uploadingCount > 0;
 
@@ -145,6 +175,18 @@ export default function App() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, streamingText, toolCards, pendingConfirmation]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LEFT_PANE_WIDTH_KEY, String(leftPaneWidth));
+    } catch {}
+  }, [leftPaneWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(RIGHT_PANE_WIDTH_KEY, String(rightPaneWidth));
+    } catch {}
+  }, [rightPaneWidth]);
 
   async function loadSessions(activeToken: string) {
     const result = await apiRequest<PageResult<Session>>('/api/v1/sessions?page=1&size=100', activeToken);
@@ -514,9 +556,36 @@ export default function App() {
     </button>
   );
 
+  function startPaneResize(side: 'left' | 'right', event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = side === 'left' ? leftPaneWidth : rightPaneWidth;
+    const maxForSide =
+      side === 'left'
+        ? Math.min(LEFT_PANE_MAX, Math.max(LEFT_PANE_MIN, window.innerWidth - rightPaneWidth - CENTER_PANE_MIN))
+        : Math.min(RIGHT_PANE_MAX, Math.max(RIGHT_PANE_MIN, window.innerWidth - leftPaneWidth - CENTER_PANE_MIN));
+    const onMove = (moveEvent: PointerEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const next = side === 'left' ? startWidth + delta : startWidth - delta;
+      if (side === 'left') setLeftPaneWidth(clampPaneWidth(next, LEFT_PANE_MIN, maxForSide));
+      else setRightPaneWidth(clampPaneWidth(next, RIGHT_PANE_MIN, maxForSide));
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      document.body.classList.remove('plugento-pane-resizing');
+    };
+    document.body.classList.add('plugento-pane-resizing');
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+
   return (
     <Layout className="plugento-web-shell" style={{ height: '100vh' }}>
-      <Layout.Sider className="plugento-web-sider" width={264} theme="light">
+      <Layout.Sider className="plugento-web-sider" width={leftPaneWidth} theme="light">
         <Flex vertical gap={10} style={{ height: '100%', padding: '14px 12px' }}>
           <Flex align="center" justify="space-between" style={{ padding: '0 4px' }}>
             <Flex align="center" gap={10}>
@@ -651,6 +720,25 @@ export default function App() {
           </Flex>
         </Flex>
       </Layout.Sider>
+
+      <div
+        className="plugento-pane-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整左侧栏宽度"
+        aria-valuenow={leftPaneWidth}
+        aria-valuemin={LEFT_PANE_MIN}
+        aria-valuemax={LEFT_PANE_MAX}
+        tabIndex={0}
+        title="拖动调整左侧栏宽度，双击恢复默认"
+        onPointerDown={(event) => startPaneResize('left', event)}
+        onDoubleClick={() => setLeftPaneWidth(LEFT_PANE_DEFAULT)}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          setLeftPaneWidth((width) => clampPaneWidth(width + (event.key === 'ArrowLeft' ? -16 : 16), LEFT_PANE_MIN, LEFT_PANE_MAX));
+        }}
+      />
 
       <Layout className="plugento-web-body" style={{ minWidth: 0 }}>
         <Layout.Header
@@ -818,7 +906,26 @@ export default function App() {
             </div>
           </div>
 
-          <aside className="plugento-artifacts">
+          <div
+            className="plugento-pane-resizer plugento-pane-resizer-right"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整产出文件区宽度"
+            aria-valuenow={rightPaneWidth}
+            aria-valuemin={RIGHT_PANE_MIN}
+            aria-valuemax={RIGHT_PANE_MAX}
+            tabIndex={0}
+            title="拖动调整产出文件区宽度，双击恢复默认"
+            onPointerDown={(event) => startPaneResize('right', event)}
+            onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              setRightPaneWidth((width) => clampPaneWidth(width - (event.key === 'ArrowLeft' ? -16 : 16), RIGHT_PANE_MIN, RIGHT_PANE_MAX));
+            }}
+          />
+
+          <aside className="plugento-artifacts" style={{ width: rightPaneWidth }}>
             <Flex
               align="center"
               justify="space-between"

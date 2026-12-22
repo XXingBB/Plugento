@@ -9,6 +9,7 @@
   background: #ffffff !important;
   border-right: 1px solid var(--pl-border);
   overflow: hidden;
+  transition: none !important;
 }
 
 .plugento-web-sider.ant-layout-sider-light {
@@ -322,6 +323,41 @@
   border-radius: 12px;
 }
 
+.plugento-pane-resizer {
+  flex: 0 0 6px;
+  width: 6px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 20;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.plugento-pane-resizer::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--pl-border);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+.plugento-pane-resizer:hover::before,
+.plugento-pane-resizer:focus-visible::before {
+  left: 1px;
+  width: 4px;
+  background: var(--pl-primary);
+}
+
+body.plugento-pane-resizing,
+body.plugento-pane-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .plugento-artifacts {
   width: 292px;
   flex: 0 0 auto;
@@ -348,7 +384,8 @@
 }
 
 @media (max-width: 960px) {
-  .plugento-artifacts {
+  .plugento-artifacts,
+  .plugento-pane-resizer-right {
     display: none;
   }
 }
