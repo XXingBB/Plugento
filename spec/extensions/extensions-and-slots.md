@@ -82,7 +82,7 @@
 
 | SDK/目录 | 语言 | 用途 |
 | --- | --- | --- |
-| `sdk/plugin-sdk-python/plugento_sdk.py` | Python | MCP stdio 工具插件最小服务端（initialize/ping/tools/list/tools/call），`@plugin.tool(..., read_only=)` |
+| `sdk/plugin-sdk-python/plugento_sdk.py` | Python | MCP stdio 工具插件最小服务端（initialize/ping/tools/list/tools/call），`@plugin.tool(..., read_only=)`；`plugento_init.py` 脚手架生成 plugin.json/server.py/skills |
 | `sdk/plugin-sdk-ts/` | TypeScript/JS | TS 插件 SDK（`index.js` + `index.d.ts` + `test/plugin.test.mjs`） |
 | `sdk/plugin-sdk-java/` | Java | `io.github.xiaou61.plugento.pluginsdk.*` 最小插件 SDK，CI 用 `javac` 编译检查 |
 | `plugento-extension-sdk-java`（Maven 模块） | Java | 宿主内扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit（`ScriptedModelProvider`、`TempDirFileStorage`） |
