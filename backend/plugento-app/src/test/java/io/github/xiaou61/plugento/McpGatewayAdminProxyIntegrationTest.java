@@ -142,6 +142,16 @@ class McpGatewayAdminProxyIntegrationTest {
         assertThat(lastBody.get()).contains("\"ref\":\"excel-mcp\"");
         assertThat(lastAuth.get()).isEqualTo("Bearer mcp-gw-test-internal-token");
 
+        lastMethod.set(null);
+        lastBody.set(null);
+        HttpResponse<String> oauthSaved = send("PUT", "/api/v1/admin/mcp-gateway/servers/excel-mcp/oauth",
+                Map.of("flow", "client_credentials", "tokenUrl", "http://127.0.0.1:9/oauth/token", "clientId", "cid"),
+                access, "application/json");
+        assertThat(oauthSaved.statusCode()).as(oauthSaved.body()).isEqualTo(200);
+        assertThat(lastMethod.get()).isEqualTo("PUT");
+        assertThat(lastBody.get()).contains("client_credentials");
+        assertThat(lastAuth.get()).isEqualTo("Bearer mcp-gw-test-internal-token");
+
         lastAuth.set(null);
         HttpResponse<String> stream = send("GET", "/api/v1/admin/mcp-gateway/stream", null, access, null);
         assertThat(stream.statusCode()).isEqualTo(200);
