@@ -13,7 +13,7 @@
 
   <groupId>io.github.xiaou61</groupId>
   <artifactId>plugento</artifactId>
-  <version>0.0.1-SNAPSHOT</version>
+  <version>0.0.1-rc.1</version>
   <packaging>pom</packaging>
   <name>Plugento</name>
   <description>Plugento 后端：插件化企业 Agent 工作台底座</description>
