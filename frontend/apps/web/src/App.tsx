@@ -106,13 +106,17 @@ function sortByUpdatedDesc(list: Session[]): Session[] {
 
 type WorkMode = 'office' | 'code';
 const WORK_MODE_KEY = 'plugento.workbench.workMode';
-const TOOL_TITLES: Record<string, string> = {
-  list_sheets: '查看工作表',
-  read_table: '读取表格',
-  diff_tables: '比对两张表',
-  write_result: '生成差异表',
-  format_summary: '整理对账摘要',
-  make_artifact: '生成文件',
+const BUILTIN_TOOL_TITLES: Record<string, string> = {
+  'excel__list_sheets': '查看工作表',
+  'excel__read_table': '读取表格',
+  'excel__diff_tables': '比对两张表',
+  'excel__write_result': '生成差异表',
+  'excel-gateway__list_sheets': '查看工作表',
+  'excel-gateway__read_table': '读取表格',
+  'excel-gateway__diff_tables': '比对两张表',
+  'excel-gateway__write_result': '生成差异表',
+  'report-tools__format_summary': '整理对账摘要',
+  'mock-erp__make_artifact': '生成文件',
 };
 
 function readWorkMode(): WorkMode {
@@ -147,6 +151,10 @@ function parseToolArguments(argumentsJson: string): Record<string, unknown> {
 /** 办公模式只展示业务可读的"做了什么改动"摘要，不展示原始 JSON / 数据。 */
 function summarizeToolCall(toolName: string, argumentsJson: string): string {
   const args = parseToolArguments(argumentsJson);
+  if (!BUILTIN_TOOL_TITLES[toolName]) {
+    const keys = Object.keys(args).filter((key) => !/secret|password|token/i.test(key)).slice(0, 5);
+    return `自定义工具「${toolName}」${keys.length ? `（参数项：${keys.join('、')}）` : ''}；可在编码模式查看参数`;
+  }
   const name = toolShortName(toolName);
   const file = fileLabel(args.path) || fileLabel(args.left_path) || fileLabel(args.right_path);
   switch (name) {
@@ -163,10 +171,7 @@ function summarizeToolCall(toolName: string, argumentsJson: string): string {
     case 'make_artifact':
       return `已生成文件「${String(args.name || '生成文件')}」`;
     default:
-      {
-        const keys = Object.keys(args).filter((key) => !/secret|password|token/i.test(key)).slice(0, 5);
-        return `自定义工具「${toolName}」${keys.length ? `（参数项：${keys.join('、')}）` : ''}；可在编码模式查看参数`;
-      }
+      return '已完成这一处理步骤';
   }
 }
 
@@ -202,6 +207,26 @@ function maxPaneWidthFor(side: 'left' | 'right', viewport: number, leftWidth: nu
   const min = side === 'left' ? LEFT_PANE_MIN : RIGHT_PANE_MIN;
   const max = side === 'left' ? LEFT_PANE_MAX : RIGHT_PANE_MAX;
   return Math.max(min, Math.min(max, viewport - other - centerMin));
+}
+
+function fitPanePair(leftWidth: number, rightWidth: number, viewport: number): { left: number; right: number } {
+  const centerMin = Math.min(CENTER_PANE_MIN, Math.max(0, Math.floor(viewport * 0.5)));
+  if (viewport <= ARTIFACT_PANE_HIDDEN_BELOW) {
+    const left = clampPaneWidth(leftWidth, LEFT_PANE_MIN,
+      Math.max(LEFT_PANE_MIN, Math.min(LEFT_PANE_MAX, viewport - centerMin)));
+    return { left, right: rightWidth };
+  }
+  let left = clampPaneWidth(leftWidth, LEFT_PANE_MIN, LEFT_PANE_MAX);
+  let right = clampPaneWidth(rightWidth, RIGHT_PANE_MIN, RIGHT_PANE_MAX);
+  const available = Math.max(0, viewport - centerMin);
+  if (left + right > available) {
+    let excess = left + right - available;
+    const takeRight = Math.min(excess, Math.max(0, right - RIGHT_PANE_MIN));
+    right -= takeRight;
+    excess -= takeRight;
+    if (excess > 0) left = Math.max(0, left - excess);
+  }
+  return { left, right };
 }
 
 export default function App() {
@@ -281,16 +306,9 @@ export default function App() {
 
   useEffect(() => {
     const clampToViewport = () => {
-      setLeftPaneWidth((width) => {
-        const next = clampPaneWidth(width, LEFT_PANE_MIN,
-          maxPaneWidthFor('left', window.innerWidth, width, rightPaneWidth));
-        return next === width ? width : next;
-      });
-      setRightPaneWidth((width) => {
-        const next = clampPaneWidth(width, RIGHT_PANE_MIN,
-          maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width));
-        return next === width ? width : next;
-      });
+      const next = fitPanePair(leftPaneWidth, rightPaneWidth, window.innerWidth);
+      if (next.left !== leftPaneWidth) setLeftPaneWidth(next.left);
+      if (next.right !== rightPaneWidth) setRightPaneWidth(next.right);
     };
     clampToViewport();
     window.addEventListener('resize', clampToViewport);
@@ -684,7 +702,7 @@ export default function App() {
 
   const toolChainItems: ThoughtChainItemType[] = toolCards.map((card) => ({
     key: String(card.stepId),
-    title: workMode === 'office' ? (TOOL_TITLES[toolShortName(card.toolName)] ?? card.toolName) : card.toolName,
+    title: workMode === 'office' ? (BUILTIN_TOOL_TITLES[card.toolName] ?? card.toolName) : card.toolName,
     description: card.status === 'running' ? '执行中…' : card.status === 'done' ? '完成' : '失败',
     status: card.status === 'running' ? 'loading' : card.status === 'done' ? 'success' : 'error',
     content:
@@ -992,7 +1010,7 @@ export default function App() {
                       title={
                         <Space>
                           <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                          需要确认：{workMode === 'office' ? (TOOL_TITLES[toolShortName(pendingConfirmation.toolName)] ?? pendingConfirmation.toolName) : pendingConfirmation.toolName}
+                          需要确认：{workMode === 'office' ? (BUILTIN_TOOL_TITLES[pendingConfirmation.toolName] ?? pendingConfirmation.toolName) : pendingConfirmation.toolName}
                         </Space>
                       }
                     >
