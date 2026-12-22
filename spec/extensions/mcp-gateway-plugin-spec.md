@@ -203,7 +203,7 @@
 - **安装网关插件**：上传的 zip 只包含 `plugin.json` + `skills/`（+ 可选 `README.md`），不再携带 `server.py`/依赖；安装时校验清单，并通过网关确认 `serverRef` 存在、白名单工具均在 `tools/list` 中。校验失败直接返回错误、不写入安装记录。后续可支持从网关目录直接选择生成插件清单。
 - **启停**：只切换本工作区 `extension_installations.enabled` 与 `ToolRegistry` 可见性，不启停网关进程；MCP Server 本身启停与健康归网关管理。
 - **版本与回滚**：`extension_install_versions` 归档插件清单与技能（不含网关 server 版本）；网关 server 版本由网关侧独立管理。插件卡片分别展示「插件版本」与「网关 server 状态 / 工具数」。
-- **卸载（新增）**：`DELETE /api/v1/extensions/{id}`，仅允许非内置、非目录扫描加载的插件（即管理端安装或网关接入的插件）；移除安装记录与版本归档、从 `ToolRegistry` 注销、审计动作 `extension.uninstall`；不删除网关中的 MCP Server。
+- **卸载（新增）**：`DELETE /api/v1/extensions/{id}`，仅允许非内置、非目录扫描加载的插件（即管理端安装或网关接入的插件）；其他 workspace 仍有该扩展安装记录时拒绝（400），否则移除本 workspace 的安装记录与版本归档、从 `ToolRegistry` 注销、审计动作 `extension.uninstall`；不删除网关中的 MCP Server。
 - **兼容**：存量 zip/stdio 插件继续可用；管理端插件页（ADR-0019）的卡片结构不变，仅增加接入形态标签与网关状态。
 
 ## 10. 网关对接契约（已定与待定）
@@ -249,7 +249,7 @@
   - 运行时：`kernel-api` 新增 `McpGatewayClient` / `McpGatewayCallRequest` / `McpArtifactStagingApi` / `ToolInvocationContext`；`GatewayMcpToolProvider` 缓存网关 `tools/list`、按白名单过滤并加 `{pluginId}__` 前缀、调用透传 `workspaceId/sessionId/runId/toolCallId`；`ToolProvider.invoke(name, args, context)` 默认方法保持旧实现兼容；`plugento-web` 提供 `HttpMcpGatewayClient`（仅 `plugento.mcp-gateway.enabled=true` 时装配）。
   - 安装/回滚：`ExtensionInstallService` 经网关校验 `serverRef` 存在且白名单工具齐全，失败不落安装记录；`ExtensionView` 增加 `serverRef`，管理端插件卡片展示「网关接入 · serverRef / 本地进程」标签。
   - 产物回调：`POST /api/v1/internal/mcp-gateway/artifacts`（multipart，Bearer `PLUGENTO_MCP_GATEWAY_TOKEN`，`AuthFilter` 放行该路径）→ `McpArtifactStagingService` 校验 Run 归属与大小（`plugento.mcp-gateway.max-artifact-mb`，默认 20MB）写入 `artifacts/gateway-<runId>/`，`ArtifactCollector` 收集后清理暂存文件；审计 `mcp-gateway.artifact`。
-  - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；删除 `extension_configs` / `extension_install_versions` / `extension_installations` 记录，`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
+  - 卸载：`DELETE /api/v1/extensions/{id}`（审计 `extension.uninstall`）——仅非内置且管理端安装的插件；其他 workspace 仍有该扩展安装记录时 400，否则删除本 workspace 的 `extension_configs` / `extension_install_versions` / `extension_installations` 记录（运行态共享），`ToolRegistry.unregister` + `ExtensionManager.unregisterPlugin`，清理安装目录与 `.versions/<id>`，同 id 的目录插件重新加载；`ExtensionView` 增加 `removable`，管理端插件卡片对可卸载插件显示「卸载」确认。
   - 测试：`ExtensionManagerMcpTest`、`GatewayMcpToolProviderTest`、`McpArtifactStagingServiceTest`、`McpGatewayAdminProxyIntegrationTest`；`application.yml` 上调 multipart 上限（25MB/30MB）。
 - **P2 SSE 实时流转图（2026-12-21 已实现）**：
   - 网关：新增 `internal/hub` 事件总线（最近 80 条环形缓冲、慢客户端丢弃）与 `GET /admin/api/stream` SSE（Bearer 内部 Token、15s 心跳）；`handleToolsCall` 在开始时发布 `call.started`、成功发布 `call.completed`（含 `durationMs`/`artifacts`）、失败发布 `call.failed`（含 `error`/`durationMs`），事件携带 `id/serverRef/serverName/toolName/workspaceId/runId/toolCallId`；`overview` 增加 `activeCalls`。
@@ -278,3 +278,8 @@
   - 运行时共享：实时事件经 Redis Pub/Sub `events` 频道广播（信封带实例 origin，去重后注入本地 Hub，各实例 `/admin/api/stream` 均可收到任意实例调用事件）；管理端变更经 `control` 频道广播 `server.invalidate`，其他实例丢弃缓存客户端并在 OAuth 变更时清理令牌缓存；限流用 Lua `INCR + PEXPIRE`（固定分钟窗口）；熔断用 Lua 读取 Redis `TIME` 维护共享 Hash（`failures/openUntil/lastError`，半开判定与成功清零原子化）；OAuth 令牌缓存存 Redis（TTL = `expires_in - 15s`）；`activeCalls` 用 ZSET 记录进行中 callId，读取时惰性清理超过请求超时上限的残留。
   - 约束：Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错而不静默回退 SQLite；stdio 子进程与产物目录按实例本地托管（各实例各自拉起子进程）；SSE 80 条回放缓冲为实例本地；Redis 模式下带过滤条件的调用日志分页按时间倒序扫描（日志量大后需改索引结构）。
   - 测试与 CI：Go `TestRedisSharedStateAcrossInstances`、`TestRedisSharedRateLimitAndCircuitBreaker`、`TestRedisSharedCredentialsOAuthAndInvalidation`（双实例共享 Redis，覆盖配置/日志/SSE/限流/熔断/workspace 凭据/控制消息失效/OAuth 令牌缓存/活跃调用数）；测试优先读 `MCP_GATEWAY_TEST_REDIS_URL`，未设置时自动拉起本机 `redis-server`，都没有则跳过；CI `mcp-gateway` job 增加 `redis:7` service 并注入 `MCP_GATEWAY_TEST_REDIS_URL`。
+- **工具级管理与 Mock MCP（2026-12-21 已实现）**：
+  - 网关：数据面 `tools/call` 主体抽成 `serveToolsCall`；新增 `POST /admin/api/servers/{ref}/tools/call`（管理端试调用，请求可带 `workspaceId/runId/sessionId/toolCallId/userId/userToken`，与数据面共用限流/熔断/凭据/OAuth/产物回调/调用日志/SSE 事件）；Go `TestAdminToolCall` 覆盖成功调用、省略 `arguments`、缺 `tool` 400、未知 server 404 与调用日志记录。
+  - 管理端：「MCP 网关」页 Server 卡片增加「查看工具（N）」按钮，打开工具清单抽屉（名称、只读/写操作/破坏性标签、描述、可展开入参 Schema）；每个工具「试调用」弹窗输入 JSON 参数与可选工作区 ID / 用户 ID / 用户令牌 userToken，展示返回内容、`structuredContent`、产物与错误。
+  - 修复：`McpGatewayAdminProxyController` 写方法白名单补充 `PUT`（此前 `/oauth` 与 `/credentials` 的 PUT 经代理返回 405），`McpGatewayAdminProxyIntegrationTest` 增加 PUT 透传断言。
+  - Mock MCP Server：新增 `mcp-gateway/cmd/plugento-mock-mcp`（`PLUGENTO_MOCK_MCP_ADDR`，默认 `127.0.0.1:9200`）：`POST /mcp` 提供工具 `echo`/`get_time`/`whoami`/`add`/`slow`/`fail`/`error`/`make_artifact`（分别覆盖回显、时间、请求头与 Authorization 观察、加法、慢调用、业务失败、协议错误熔断、产物回调）；`POST /oauth/token` 模拟 OAuth 令牌端点（`client_credentials` 带任意用户参数返回 `mock-cc-<值>`，`token-exchange` 返回 `mock-ex-<subject_token 摘要>`）；`GET /healthz`；Go `cmd/plugento-mock-mcp/main_test.go` 覆盖工具清单/回显/Authorization 回显/协议错误与令牌端点。

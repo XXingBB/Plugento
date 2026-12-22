@@ -25,6 +25,7 @@ public class RedisStreamTraceTransport implements TraceTransport {
     private RedisClient client;
     private StatefulRedisConnection<String, String> connection;
     private RedisCommands<String, String> commands;
+    private String reclaimCursor = "0-0";
 
     public RedisStreamTraceTransport(TraceProperties properties) {
         this.properties = properties;
@@ -113,20 +114,40 @@ public class RedisStreamTraceTransport implements TraceTransport {
     }
 
     @Override
-    public void reclaimPending() {
+    public synchronized List<QueuedMessage> reclaimPending() {
+        List<QueuedMessage> out = new ArrayList<>();
+        int batchLimit = Math.max(1, properties.getBatchSize());
         try {
             RedisCommands<String, String> cmd = commands();
-            ClaimedMessages<String, String> claimed = cmd.xautoclaim(
-                    properties.getStreamKey(),
-                    XAutoClaimArgs.Builder.<String>xautoclaim(
-                            Consumer.from(properties.getConsumerGroup(), properties.getConsumerName()),
-                            60_000L, "0-0"));
-            if (claimed != null && claimed.getMessages() != null && !claimed.getMessages().isEmpty()) {
-                log.info("已接管 {} 条待处理 trace 消息", claimed.getMessages().size());
+            for (int page = 0; page < 100 && out.size() < batchLimit; page++) {
+                ClaimedMessages<String, String> claimed = cmd.xautoclaim(
+                        properties.getStreamKey(),
+                        XAutoClaimArgs.Builder.<String>xautoclaim(
+                                Consumer.from(properties.getConsumerGroup(), properties.getConsumerName()),
+                                60_000L, reclaimCursor));
+                if (claimed != null && claimed.getMessages() != null && !claimed.getMessages().isEmpty()) {
+                    log.info("已接管 {} 条待处理 trace 消息", claimed.getMessages().size());
+                    for (StreamMessage<String, String> message : claimed.getMessages()) {
+                        if (out.size() >= batchLimit) {
+                            break;
+                        }
+                        String payload = message.getBody().get("payload");
+                        if (payload != null) {
+                            out.add(new QueuedMessage(message.getId(), payload));
+                        }
+                    }
+                }
+                String next = claimed == null ? null : claimed.getId();
+                if (next == null || next.isBlank() || "0-0".equals(next)) {
+                    reclaimCursor = "0-0";
+                    break;
+                }
+                reclaimCursor = next;
             }
         } catch (RuntimeException e) {
             log.debug("XAUTOCLAIM 跳过：{}", e.getMessage());
         }
+        return out;
     }
 
     @Override

@@ -52,7 +52,7 @@
 | POST | `/api/v1/extensions/gateway` | 从 MCP 网关目录生成插件接入包并安装：`{id,name,description?,serverRef,tools?,trustLevel?}`（`trustLevel` 仅 `community`/`verified`，默认 `community`；`tools` 空表示 `"*"`）；经网关校验 `serverRef`/白名单工具；审计 `extension.install` |
 | PATCH | `/api/v1/extensions/{extensionId}` | `{enabled}` 启停 |
 | POST | `/api/v1/extensions/install` | multipart zip（≤20MB）；审计 `extension.install`；归档版本；网关插件安装时校验 `serverRef` 与白名单工具 |
-| DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：删除安装记录、配置与版本归档，注销工具并清理安装目录；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
+| DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：仅当其他 workspace 无该扩展安装记录时允许（否则 400）；删除本 workspace 的安装记录、配置与版本归档，注销工具并清理安装目录；同 id 的目录插件重新加载；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
 | GET | `/api/v1/extensions/{extensionId}/config` | 配置 schema + 普通值回显 + `configuredSecrets`（secret 不回显） |
 | PUT | `/api/v1/extensions/{extensionId}/config` | `{values:{key:value}}`；secret 留空保持；审计 `extension.config.update`；保存后重置插件连接使新 env 生效 |
 | GET | `/api/v1/extensions/{extensionId}/logs?tail=200` | 运行状态/连接状态/lastError/stderr 环形日志（≤500 行） |
@@ -97,6 +97,10 @@
 | PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/enabled（均可选）；审计 `webhook-trigger.update` |
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
 | POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；token 校验通过且 enabled 则对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404 |
+| GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt}` |
+| POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
+| PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
+| DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
 
 ### 4.4 外部 Agent（可选模块，默认关闭）
 
@@ -172,13 +176,14 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 | GET/PATCH/DELETE | `/admin/api/servers/{ref}` | 查看 / 修改 / 删除 Server（PATCH 不传 secret 保持原值，传 `{}` 清空） |
 | POST | `/admin/api/servers/{ref}/refresh` | 实时拉取 `tools/list` 并更新缓存与 `lastError` |
 | GET | `/admin/api/servers/{ref}/tools` | 缓存工具、`toolsFetchedAt`、`lastError` |
+| POST | `/admin/api/servers/{ref}/tools/call` | 管理端试调用单个工具：`{tool, arguments?, workspaceId?, runId?, sessionId?, toolCallId?, userId?, userToken?}` → 同数据面 `tools/call` 响应；与数据面共用限流/熔断/工作区凭据/OAuth/产物回调/调用日志/SSE 事件；省略 `arguments` 按 `{}` 处理；经 Plugento 代理的写方法审计 `mcp-gateway.config` |
 | GET/PUT/DELETE | `/admin/api/servers/{ref}/credentials` | 工作区凭据覆盖（`workspaceId` 查询参数或 PUT body）：GET 返回 `{workspaceId,configured,secretHeaderKeys,secretEnvKeys}`；PUT `{workspaceId,secretHeaders?,secretEnv?}` 合并保存（留空字段保持）；DELETE 清除；变更后丢弃该 Server 客户端缓存 |
 | GET/PUT/DELETE | `/admin/api/servers/{ref}/oauth` | 上游 OAuth/OBO 配置（仅 HTTP 传输）：GET `{configured,flow,tokenUrl,clientId,scope,audience,userIdParam,hasClientSecret}`；PUT `{flow(客户端凭据/token_exchange/obo),tokenUrl,clientId,clientSecret?,scope?,audience?,userIdParam?}`（secret 留空保持、不回显）；DELETE 清除；变更后丢弃客户端缓存并清空令牌缓存 |
 | GET | `/admin/api/calls?page=&size=&serverRef=&status=&runId=&toolCallId=` | 调用日志分页（`PageResult` 形状 `{items,total,page,size}`；支持按 serverRef / status / runId / toolCallId 过滤，用于与 Plugento Trace 对齐） |
 | GET | `/admin/api/calls/{id}` | 单条调用日志 |
 | GET | `/admin/api/stream` | SSE 实时事件流（`data:` 为 `{type, ts, data}`）：`call.started`、`call.completed`、`call.failed`；事件带 `id/serverRef/serverName/toolName/workspaceId/runId/toolCallId`，附最近 80 条环形缓冲与 15s 心跳 |
 
-Plugento 管理端无感代理（`/api/v1/admin/mcp-gateway/**`）：`AuthFilter` 校验 ADMIN Cookie 会话，`McpGatewayAdminProxyController` 注入内部 `PLUGENTO_MCP_GATEWAY_TOKEN` 转发到网关 `/admin/api/**`；白名单路径 `overview / stream / servers* / calls*`（含 `servers/{ref}/credentials`，`stream` 为 SSE 逐块透传）；写方法审计 `mcp-gateway.config`；超时 180s。需 `plugento.mcp-gateway.enabled=true`（`PLUGENTO_MCP_GATEWAY_ENABLED`、`PLUGENTO_MCP_GATEWAY_URL`、`PLUGENTO_MCP_GATEWAY_TOKEN`）；关闭时代理 404、能力清单不含 `mcp-gateway`、管理端不显示「MCP 网关」菜单；网关不可达 502。
+Plugento 管理端无感代理（`/api/v1/admin/mcp-gateway/**`）：`AuthFilter` 校验 ADMIN Cookie 会话，`McpGatewayAdminProxyController` 注入内部 `PLUGENTO_MCP_GATEWAY_TOKEN` 转发到网关 `/admin/api/**`；白名单路径 `overview / stream / servers* / calls*`（含 `servers/{ref}/credentials`，`stream` 为 SSE 逐块透传）；写方法（POST/PUT/PATCH/DELETE）审计 `mcp-gateway.config`；超时 180s。需 `plugento.mcp-gateway.enabled=true`（`PLUGENTO_MCP_GATEWAY_ENABLED`、`PLUGENTO_MCP_GATEWAY_URL`、`PLUGENTO_MCP_GATEWAY_TOKEN`）；关闭时代理 404、能力清单不含 `mcp-gateway`、管理端不显示「MCP 网关」菜单；网关不可达 502。
 
 Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：`POST /api/v1/internal/mcp-gateway/artifacts`（`multipart/form-data`，字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`，`Authorization: Bearer <PLUGENTO_MCP_GATEWAY_TOKEN>`；`AuthFilter` 放行该路径并排除 Cookie 会话）→ `{file, name}`。校验 Token、Run 归属（`workspaceId`，`sessionId` 需与 Run 一致）与大小上限 `plugento.mcp-gateway.max-artifact-mb`（默认 20MB，multipart 单文件上限 25MB），写入 `artifacts/gateway-<runId>/<uuid>__<name>` 暂存区，由 `ArtifactCollector` 登记 `files(ARTIFACT)` 后清理；审计 `mcp-gateway.artifact`。
 
@@ -197,7 +202,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`。
 
 ## 8. 错误与审计注意点
 

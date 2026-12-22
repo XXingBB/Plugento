@@ -31,6 +31,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`） |
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `webhook_triggers` | id, workspace_id, name, token_hash, token_prefix, session_id, prompt, enabled, created_by, last_triggered_at, last_error, created_at, updated_at；唯一键 `(token_hash)` | Webhook 事件触发器：URL token（只存 SHA-256 哈希与 prefix）POST 触发生成会话 Run |
+| `scheduled_tasks` | id, workspace_id, session_id, name, cron_expression, prompt, enabled, created_by, last_run_at, last_error, created_at, updated_at；索引 `(workspace_id, enabled)`、`(enabled)` | 定时触发器：按 cron（UTC）周期自动向 session 发起 Run；`last_run_at` 原子 claim 防多副本重复；Run 异步，终态后回写 last_run_at/last_error，会话不存在时停用任务 |
 | `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, created_at, updated_at | 会话；绑定 AgentProfile；`agent_kind` 记录创建时的运行底座；按 `updated_at DESC, id DESC` 排序 |
 | `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息 |
 | `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`agent_kind` 为运行底座 kind，非 NATIVE 时由外部 Agent 模块执行 |
@@ -115,7 +116,7 @@ runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
 | `trace_spans` | 7 天后清空 `request_summary/response_summary/attributes_json`；30 天后删除行（`span-retention-days`） |
 | `trace_runs` | 90 天后删除（`run-retention-days`） |
 | 清理调度 | 默认每 30 分钟执行一次（`cleanup-interval-minutes`） |
-| `audit_logs` | 当前不自动清理（长期保留，后续如需归档另行定义） |
+| `audit_logs` | `PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=不清理）>0 时由 `AuditLogRetentionScheduler` 定时删除过期行 |
 | 业务 `runs/messages/files` 等 | 由业务删除接口或运维归档处理 |
 
 ## 4. 迁移规则

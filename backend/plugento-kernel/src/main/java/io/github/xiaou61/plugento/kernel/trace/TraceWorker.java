@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.trace;
 
 import jakarta.annotation.PreDestroy;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -41,14 +42,19 @@ public class TraceWorker implements ApplicationRunner {
     }
 
     private void loop() {
-        try {
-            transport.reclaimPending();
-        } catch (RuntimeException e) {
-            log.debug("trace pending 接管失败：{}", e.getMessage());
-        }
+        long nextReclaimAt = System.currentTimeMillis();
         List<TraceTransport.QueuedMessage> pending = List.of();
         while (running) {
             try {
+                if (pending.isEmpty() && System.currentTimeMillis() >= nextReclaimAt) {
+                    try {
+                        pending = new ArrayList<>(transport.reclaimPending());
+                    } catch (RuntimeException e) {
+                        log.debug("trace pending 接管失败：{}", e.getMessage());
+                    }
+                    nextReclaimAt = System.currentTimeMillis()
+                            + Math.max(1000L, properties.getPendingReclaimIntervalMs());
+                }
                 if (!traceJdbc.available()) {
                     Thread.sleep(500);
                     continue;

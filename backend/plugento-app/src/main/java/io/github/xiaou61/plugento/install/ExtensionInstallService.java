@@ -39,6 +39,8 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -47,6 +49,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ExtensionInstallService implements ExtensionInstallApi {
 
+    private static final Logger log = LoggerFactory.getLogger(ExtensionInstallService.class);
     private static final long MAX_ZIP_SIZE = 20L * 1024 * 1024;
 
     private final ExtensionManager extensionManager;
@@ -237,6 +240,9 @@ public class ExtensionInstallService implements ExtensionInstallApi {
     @Override
     @org.springframework.transaction.annotation.Transactional
     public void uninstall(long workspaceId, String extensionId) {
+        if (extensionManager.find(extensionId).isEmpty()) {
+            throw new NotFoundException("扩展不存在：" + extensionId);
+        }
         if (extensionManager.isBuiltin(extensionId)) {
             throw new IllegalArgumentException("内置扩展不支持卸载");
         }
@@ -245,17 +251,33 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         if (!extensionManager.isInstalled(extensionId)) {
             throw new IllegalArgumentException("目录加载的插件不支持卸载：" + extensionId);
         }
-        ExtensionInstallationRow row = installationMapper.find(workspaceId, extensionId).orElse(null);
-        if (row != null) {
+        // 扩展运行态与安装目录是进程级共享的：若其他 workspace 仍有安装记录，先拒绝卸载；
+        // 否则会删掉其他 workspace 的配置/版本并把它全局下线。
+        List<ExtensionInstallationRow> rows = installationMapper.listByExtensionId(extensionId);
+        for (ExtensionInstallationRow row : rows) {
+            if (row.workspaceId != null && row.workspaceId != workspaceId) {
+                throw new IllegalArgumentException("其他工作区仍安装该扩展，无法卸载：" + extensionId);
+            }
+        }
+        for (ExtensionInstallationRow row : rows) {
             configMapper.deleteByInstallation(row.id);
             versionMapper.deleteByInstallation(row.id);
             installationMapper.deleteById(row.id);
         }
         toolRegistry.unregister(extensionId);
-        extensionManager.unregisterPlugin(extensionId);
+        ExtensionManager.LoadedPlugin restoredDirectoryPlugin = extensionManager.unregisterPlugin(extensionId);
         Path installRoot = Path.of(extensionManager.installDir()).toAbsolutePath().normalize();
         deleteRecursively(installRoot.resolve(extensionId).normalize());
         deleteRecursively(installRoot.resolve(".versions").resolve(extensionId).normalize());
+        if (restoredDirectoryPlugin != null) {
+            // 同 id 的目录扫描插件在安装时被安装目录副本覆盖，卸载后恢复它的工具提供者
+            try {
+                registerToolProvider(restoredDirectoryPlugin);
+            } catch (RuntimeException e) {
+                // 网关客户端未启用时启动路径也跳过注册；不能让它回滚已完成的卸载事务
+                log.warn("恢复目录插件工具提供者失败（下次启动会重新加载）：{}", e.getMessage());
+            }
+        }
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("extensionId", extensionId);
         before.put("version", loaded.manifest().version());
@@ -414,16 +436,19 @@ public class ExtensionInstallService implements ExtensionInstallApi {
     }
 
     private static void deleteRecursively(Path path) {
+        if (!Files.exists(path)) {
+            return;
+        }
         try (var walk = Files.walk(path)) {
             walk.sorted(Comparator.reverseOrder()).forEach(p -> {
                 try {
                     Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // 清理失败不阻塞
+                } catch (IOException e) {
+                    log.warn("清理扩展目录失败：{}（{}）", p, e.getMessage());
                 }
             });
-        } catch (IOException ignored) {
-            // 清理失败不阻塞
+        } catch (IOException e) {
+            log.warn("清理扩展目录失败：{}（{}）", path, e.getMessage());
         }
     }
 }

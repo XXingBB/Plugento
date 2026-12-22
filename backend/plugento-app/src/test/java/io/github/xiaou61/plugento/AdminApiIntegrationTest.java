@@ -125,6 +125,58 @@ class AdminApiIntegrationTest {
         assertThat(rolledBack.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(rolledBack.body()).get("version").asText()).isEqualTo("0.1.0");
 
+        // 1.1.1 卸载：其他 workspace 仍安装时拒绝；清理本 workspace 的记录；拒绝目录扫描插件；允许重装
+        long installationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM extension_installations WHERE workspace_id = 1 AND extension_id = 'test-zip-plugin'",
+                Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO extension_installations
+                    (workspace_id, extension_id, kind, version, trust_level, enabled, runtime_state, created_at, updated_at)
+                SELECT 2, extension_id, kind, version, trust_level, enabled, runtime_state, created_at, updated_at
+                FROM extension_installations WHERE id = ?
+                """, installationId);
+        Long otherInstallationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM extension_installations WHERE workspace_id = 2 AND extension_id = 'test-zip-plugin'",
+                Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO extension_configs (installation_id, config_key, value_enc, is_secret, updated_at)
+                VALUES (?, 'other', 'other-value', 0, NOW(3))
+                """, otherInstallationId);
+        HttpResponse<String> otherWorkspaceUninstall = send(
+                "DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken);
+        assertThat(otherWorkspaceUninstall.statusCode()).isEqualTo(400);
+        assertThat(otherWorkspaceUninstall.body()).contains("其他工作区仍安装该扩展");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM extension_installations WHERE extension_id = 'test-zip-plugin'",
+                Long.class)).isEqualTo(2L);
+        jdbcTemplate.update("DELETE FROM extension_configs WHERE installation_id = ?", otherInstallationId);
+        jdbcTemplate.update("DELETE FROM extension_installations WHERE id = ?", otherInstallationId);
+        HttpResponse<String> uninstalled = send(
+                "DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken);
+        assertThat(uninstalled.statusCode()).isEqualTo(204);
+        assertThat(send("GET", "/api/v1/extensions?page=1&size=50", null, adminToken).body())
+                .doesNotContain("test-zip-plugin");
+        assertThat(send("GET", "/api/v1/extensions/test-zip-plugin/versions", null, adminToken).statusCode())
+                .isEqualTo(404);
+        assertThat(send("DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken).statusCode())
+                .isEqualTo(404);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM extension_installations WHERE extension_id = 'test-zip-plugin'",
+                Long.class)).isZero();
+        HttpResponse<String> directoryPluginUninstall = send(
+                "DELETE", "/api/v1/extensions/excel", null, adminToken);
+        assertThat(directoryPluginUninstall.statusCode()).isEqualTo(400);
+        assertThat(directoryPluginUninstall.body()).contains("目录加载的插件不支持卸载");
+
+        // 卸载后可以重新上传同名包并正常安装/回滚
+        HttpResponse<String> reuploaded = uploadZip(buildTestPluginZip("0.3.0"), "test-zip-plugin.zip", adminToken);
+        assertThat(reuploaded.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(reuploaded.body()).get("version").asText()).isEqualTo("0.3.0");
+        assertThat(send("GET", "/api/v1/extensions/test-zip-plugin/versions", null, adminToken).body())
+                .contains("0.3.0");
+        assertThat(send("DELETE", "/api/v1/extensions/test-zip-plugin", null, adminToken).statusCode())
+                .isEqualTo(204);
+
         // 1.2 扩展配置（普通值回显 + secret 加密不回显）与日志/健康
         HttpResponse<String> configResp = send("GET", "/api/v1/extensions/text-tools/config", null, adminToken);
         assertThat(configResp.statusCode()).isEqualTo(200);
@@ -372,6 +424,10 @@ class AdminApiIntegrationTest {
         JsonNode filteredPage = JSON.readTree(filteredLogs.body());
         assertThat(filteredPage.path("items").size()).isGreaterThan(0);
         assertThat(filteredPage.path("items").toString()).contains("extension.update");
+        HttpResponse<String> uninstallLogs = send(
+                "GET", "/api/v1/admin/audit-logs?page=1&size=10&action=extension.uninstall", null, adminToken);
+        assertThat(uninstallLogs.statusCode()).isEqualTo(200);
+        assertThat(uninstallLogs.body()).contains("extension.uninstall").contains("test-zip-plugin");
         HttpResponse<String> failedLoginLogs = send(
                 "GET", "/api/v1/admin/audit-logs?page=1&size=10&action=auth.login.failed", null, adminToken);
         assertThat(failedLoginLogs.statusCode()).isEqualTo(200);

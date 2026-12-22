@@ -83,10 +83,13 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_AUTH_COOKIE_SECURE` | `false` |  Cookie 增加 `Secure` 属性（生产启用 HTTPS 后设为 `true`） |
 | `PLUGENTO_AUTH_SESSION_IDLE_TTL` | `12h` | 会话空闲超时（超过未活动自动吊销） |
 | `PLUGENTO_AUTH_SESSION_MAX_TTL` | `7d` | 会话绝对最长有效期（Cookie Max-Age 同步） |
+| `PLUGENTO_AUDIT_LOG_RETENTION_DAYS` | `0` | 审计日志保留天数（0=不清理；>0 开启定时删除） |
+| `PLUGENTO_AUDIT_LOG_CLEANUP_INTERVAL_MINUTES` | `60` | 审计日志清理调度间隔（分钟，最小 1） |
 | `PLUGENTO_SECRET_KEY` 🔒 | 空 | `SecretBox` 主密钥（生产必须） |
 | `PLUGENTO_FILES_DIR` | `data/files` | 上传/图标文件目录 |
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
+| `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |
@@ -110,6 +113,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_TRACE_BATCH_SIZE` | `200` | 每批写入条数（≤1000） |
 | `PLUGENTO_TRACE_FLUSH_INTERVAL_MS` | `200` | flush 间隔 |
 | `PLUGENTO_TRACE_POLL_TIMEOUT_MS` | `200` | Stream 拉取阻塞超时 |
+| `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` | `30000` | Redis pending 周期 XAUTOCLAIM 接管间隔（最小 1000） |
 | `PLUGENTO_TRACE_RAW_RETENTION_DAYS` | `7` | 原始摘要/事件保留天数 |
 | `PLUGENTO_TRACE_SPAN_RETENTION_DAYS` | `30` | span 行保留天数 |
 | `PLUGENTO_TRACE_RUN_RETENTION_DAYS` | `90` | run 摘要保留天数 |

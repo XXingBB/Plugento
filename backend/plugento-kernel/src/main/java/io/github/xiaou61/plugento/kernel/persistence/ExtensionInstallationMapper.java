@@ -30,6 +30,14 @@ public interface ExtensionInstallationMapper {
             """)
     List<ExtensionInstallationRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
+    @Select("""
+            SELECT id, workspace_id, extension_id, kind, version, trust_level, enabled,
+                   runtime_state, installed_by, last_error, created_at, updated_at
+            FROM extension_installations WHERE extension_id = #{extensionId}
+            ORDER BY workspace_id ASC, id ASC
+            """)
+    List<ExtensionInstallationRow> listByExtensionId(@Param("extensionId") String extensionId);
+
     @Insert("""
             INSERT INTO extension_installations (workspace_id, extension_id, kind, version, trust_level,
                                                  enabled, runtime_state, installed_by, created_at, updated_at)

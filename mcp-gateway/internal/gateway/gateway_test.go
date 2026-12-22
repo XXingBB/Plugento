@@ -625,6 +625,38 @@ func TestCircuitBreaker(t *testing.T) {
 	}
 }
 
+func TestAdminToolCall(t *testing.T) {
+	env := newTestGateway(t, "")
+	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioInput("fake")); status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	status, raw := env.request(t, http.MethodPost, "/admin/api/servers/fake/tools/call", "svc-token", map[string]any{
+		"tool": "echo", "arguments": map[string]any{"text": "admin"},
+	})
+	var resp callResponse
+	_ = json.Unmarshal(raw, &resp)
+	if status != http.StatusOK || resp.IsError || resp.Content != "echo:admin" {
+		t.Fatalf("admin tool call failed: %d %s", status, raw)
+	}
+	// 未传 arguments 时按空对象处理
+	status, raw = env.request(t, http.MethodPost, "/admin/api/servers/fake/tools/call", "svc-token", map[string]any{"tool": "echo"})
+	_ = json.Unmarshal(raw, &resp)
+	if status != http.StatusOK || resp.IsError || !strings.HasPrefix(resp.Content, "echo:") {
+		t.Fatalf("admin tool call without arguments failed: %d %s", status, raw)
+	}
+	if status, _ := env.request(t, http.MethodPost, "/admin/api/servers/fake/tools/call", "svc-token", map[string]any{}); status != http.StatusBadRequest {
+		t.Fatalf("missing tool expected 400, got %d", status)
+	}
+	if status, _ := env.request(t, http.MethodPost, "/admin/api/servers/missing/tools/call", "svc-token", map[string]any{"tool": "echo"}); status != http.StatusNotFound {
+		t.Fatalf("missing server expected 404, got %d", status)
+	}
+	// 管理端试调用与数据面共用调用日志
+	status, raw = env.request(t, http.MethodGet, "/admin/api/calls?page=1&size=20", "svc-token", nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"total":2`) {
+		t.Fatalf("admin tool calls should be logged: %d %s", status, raw)
+	}
+}
+
 func TestWorkspaceCredentialOverride(t *testing.T) {
 	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")

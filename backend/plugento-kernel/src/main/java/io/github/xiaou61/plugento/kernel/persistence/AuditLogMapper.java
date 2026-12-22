@@ -1,6 +1,8 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
+import java.time.Instant;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -82,4 +84,7 @@ public interface AuditLogMapper {
     List<AuditLogRow> listForRun(@Param("workspaceId") long workspaceId,
             @Param("sessionId") long sessionId,
             @Param("runId") long runId);
+
+    @Delete("DELETE FROM audit_logs WHERE created_at < #{cutoff}")
+    int deleteOlderThan(@Param("cutoff") Instant cutoff);
 }

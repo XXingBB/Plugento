@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-22
 
 ## 1. 定位
 
@@ -25,23 +25,27 @@
 
 1. **认证与工作区**：本地账号（BCrypt）、服务端不透明会话 + HttpOnly Cookie（滑动空闲超时/绝对有效期、登出即时吊销、CSRF 同源校验）、成员 ADMIN/MEMBER 管理。
 2. **14 个槽位全契约 + 默认实现**，并提供 POLICY（严格确认）与 EXECUTOR（平台线程池）可切换替代实现；槽位绑定落 `capability_bindings`。
-3. **插件与扩展生命周期**：manifest 校验、config schema、zip 安装（20MB 上限）、`.versions` 归档、版本历史与回滚、secret 加密（AES-256-GCM）且不回显、配置以 `PLUGENTO_CONFIG_<key>` 注入插件进程、stderr 环形日志（200 行）与健康查询。
-4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、Agent 技能组合、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD。
+3. **插件与扩展生命周期**：manifest 校验、config schema、zip 安装（20MB 上限）、`.versions` 归档、版本历史与回滚、启停与卸载（多工作区安全策略）、从 MCP 网关一键生成接入包、secret 加密（AES-256-GCM）且不回显、配置以 `PLUGENTO_CONFIG_<key>` 注入插件进程、stderr 环形日志（200 行）与健康查询。
+4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD。
 5. **POC 与工具链**：Excel 对账插件（读表/比对/写差异表）、text-tools 示例插件、MCP stdio 与 Streamable HTTP 客户端、ToolGateway/PolicyProvider/ConfirmationGate、ArtifactCollector、文件上传与下载。
-6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理）、9 个页面、统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
+6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理），含 Agent/技能市场、模型配置、槽位绑定、插件管理、路由网关、MCP 网关、运行底座、运行记录、定时任务、用量统计、操作日志与成员管理；统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
 7. **审计**：登录/登录失败/logout + 所有 `@AuditAction` 写操作；脱敏请求参数与 before/after 差异；关键事件 `workspace_id=0` 全局可见。
 8. **Agent 运行追踪**：`trace_runs/trace_spans/trace_events` + 独立 Trace 连接池；热路径 `TraceRecorder` → 有界队列/Redis Streams → `TraceWorker` 批量写；分级采样（默认 0.2）；OTLP HTTP JSON/Protobuf + gRPC 4317；7/30/90 天清理；管理端追踪详情与审计互链。
 9. **SDK**：Java 扩展 SDK、Python/TS/Java 插件 SDK、渠道 SDK、UI SDK + `@plugento/plugin-ui`、ACP Harness 适配说明。
-10. **CI**：GitHub Actions 后端测试（MySQL 8 service）、前端构建、TS SDK 测试、Python/Java SDK 检查。
+10. **CI 与压测**：GitHub Actions 后端测试（MySQL 8 service）、两个 Go 网关测试、前端构建、TS SDK 测试、Python/Java SDK 检查；k6 对账链路 smoke 脚本与 SLO v0 草稿（`scripts/loadtest/`）。
 11. **Agent 可选运行底座（可选模块，默认关闭）**：新建/编辑 Agent 时可选择运行底座——自建（NATIVE，Plugento 内置 Harness）或外部底座（内置 Claude Code / Codex / Pi，基于 `plugento-external-agent` 模块的 ACP + Docker 云端沙箱）；外部底座自动补齐为可选底座，不占用 14 个槽位；工作台统一显示外部标签与工具卡片，管理端「运行底座」页维护镜像/命令/凭据/权限档。
+12. **MCP 网关（独立 Go 服务，可选）**：统一登记远程 HTTP / 网关托管 stdio MCP Server；凭据加密、工作区凭据覆盖、OAuth Client Credentials / Token Exchange / OBO、限流熔断、健康探测、实时流转 SSE、调用日志、产物回调与 Redis 多实例共享状态；管理端经后端代理无感嵌入，并提供 Mock MCP Server 联调。
+13. **模型路由网关（独立 Go 服务，可选）**：OpenAI 兼容 `/v1` 数据面，Provider/Key 池、模型路由与回退冷却、客户端虚拟 Key、请求日志、上下文窗口计量与实时流转图；管理页嵌入管理端「路由网关」。
+14. **定时任务**：管理端按 Cron（UTC，6 段）创建定时触发器，到期以创建者身份向绑定会话发起 Run；多副本原子 claim、异步终态回写、会话缺失自动停用；迁移 `V20261221150000__scheduled_tasks.sql`。
+15. **审计保留清理与 Trace 周期接管**：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS` 可配置清理过期 `audit_logs`（默认关闭）；Redis Streams pending 消息按 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` 周期 `XAUTOCLAIM` 接管并重放。
 
 ## 4. 明确不在 rc.1 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
 - 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离
 - ClickHouse 追踪存储替换（TraceStore 接口已预留；当前只用 MySQL）
-- 通道/触发器/执行器的深度第三方实现（企业微信/钉钉/飞书、定时/事件触发、容器沙箱执行器）
-- 自动化端到端测试与压测脚本、SLO 基线
+- 通道与事件触发器/执行器的深度第三方实现（企业微信/钉钉/飞书、Webhook 事件触发、容器沙箱执行器）
+- 正式压测基线、SLO 拍板与前端 Playwright E2E（k6 smoke 脚本已入库）
 - 管理端可视化配置采样率（当前用环境变量）
 - 扩展配置注入后动态重启已有插件进程（保存配置后懒重连已实现，运行中的长连接需下次调用生效）
 
