@@ -60,6 +60,8 @@ plugento:
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}
   scheduled-tasks:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
+  webhook-trigger:
+    min-interval-seconds: ${PLUGENTO_WEBHOOK_TRIGGER_MIN_INTERVAL_SECONDS:1}
   acp:
     command: ${PLUGENTO_ACP_COMMAND:}
   external-agents:

@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.RateLimitException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -14,11 +15,13 @@ import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerRow;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,13 +35,16 @@ public class WebhookTriggerService implements WebhookTriggerApi {
     private final SessionMapper sessionMapper;
     private final ChatApi chatApi;
     private final AuditLogApi auditLogApi;
+    private final long minIntervalSeconds;
 
     public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper, ChatApi chatApi,
-            AuditLogApi auditLogApi) {
+            AuditLogApi auditLogApi,
+            @Value("${plugento.webhook-trigger.min-interval-seconds:1}") long minIntervalSeconds) {
         this.mapper = mapper;
         this.sessionMapper = sessionMapper;
         this.chatApi = chatApi;
         this.auditLogApi = auditLogApi;
+        this.minIntervalSeconds = Math.max(0, minIntervalSeconds);
     }
 
     @Override
@@ -131,6 +137,10 @@ public class WebhookTriggerService implements WebhookTriggerApi {
                 .orElseThrow(() -> new NotFoundException("Webhook 触发器不存在或已停用"));
         if (row.enabled == null || !row.enabled) {
             throw new NotFoundException("Webhook 触发器不存在或已停用");
+        }
+        if (minIntervalSeconds > 0 && row.lastTriggeredAt != null
+                && Duration.between(row.lastTriggeredAt, Instant.now()).getSeconds() < minIntervalSeconds) {
+            throw new RateLimitException("Webhook 触发过于频繁，请稍后再试");
         }
         String prompt = row.prompt;
         if (payload != null && !payload.isEmpty()) {

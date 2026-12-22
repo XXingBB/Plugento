@@ -18,7 +18,8 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "plugento.webhook-trigger.min-interval-seconds=60")
 @ActiveProfiles("test")
 class WebhookTriggerIntegrationTest {
 
@@ -66,6 +67,9 @@ class WebhookTriggerIntegrationTest {
                     "/api/v1/admin/audit-logs?page=1&size=10&action=webhook-trigger.fire", null, token);
             assertThat(fireLogs.statusCode()).isEqualTo(200);
             assertThat(fireLogs.body()).contains("webhook-trigger.fire").doesNotContain(webhookToken);
+
+            HttpResponse<String> throttled = send("POST", "/api/v1/triggers/webhook/" + webhookToken, Map.of(), null);
+            assertThat(throttled.statusCode()).isEqualTo(429);
 
             HttpResponse<String> missing = send("POST", "/api/v1/triggers/webhook/not-a-token", Map.of(), null);
             assertThat(missing.statusCode()).isEqualTo(404);

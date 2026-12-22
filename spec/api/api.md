@@ -96,7 +96,7 @@
 | POST | `/api/v1/admin/webhook-triggers` | 新建 Webhook 触发器 `{name,sessionId,prompt,enabled?}`；响应 `WebhookTriggerCreateResult{trigger, token}`，token 仅此一次返回（库内只存 SHA-256 哈希与 tokenPrefix）；审计 `webhook-trigger.create` |
 | PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/enabled（均可选）；审计 `webhook-trigger.update` |
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
-| POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；token 校验通过且 enabled 则对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404 |
+| POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；token 校验通过且 enabled 则对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；同一 token 两次触发间隔 < `PLUGENTO_WEBHOOK_TRIGGER_MIN_INTERVAL_SECONDS` 返回 429；无效/停用 404 |
 | GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt}` |
 | POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
 | PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
