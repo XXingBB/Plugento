@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { Agent, FileView, Message, PageResult, Session, SessionDetail, Skill, User } from '@plugento/core';
 import {
   apiLogin,
@@ -32,6 +38,7 @@ import {
   PlusOutlined,
   RightOutlined,
   RobotOutlined,
+  Segmented,
   Sender,
   Space,
   Tag,
@@ -97,6 +104,106 @@ function sortByUpdatedDesc(list: Session[]): Session[] {
   return [...list].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
+type WorkMode = 'office' | 'code';
+const WORK_MODE_KEY = 'plugento.workbench.workMode';
+const TOOL_TITLES: Record<string, string> = {
+  list_sheets: '查看工作表',
+  read_table: '读取表格',
+  diff_tables: '比对两张表',
+  write_result: '生成差异表',
+  format_summary: '整理对账摘要',
+  make_artifact: '生成文件',
+};
+
+function readWorkMode(): WorkMode {
+  try {
+    return window.localStorage.getItem(WORK_MODE_KEY) === 'code' ? 'code' : 'office';
+  } catch {
+    return 'office';
+  }
+}
+
+function toolShortName(toolName: string): string {
+  const index = toolName.lastIndexOf('__');
+  return index >= 0 ? toolName.slice(index + 2) : toolName;
+}
+
+function fileLabel(value: unknown): string {
+  const text = typeof value === 'string' ? value : '';
+  if (!text) return '';
+  return text.split(/[\\/]/).pop() || text;
+}
+
+function parseToolArguments(argumentsJson: string): Record<string, unknown> {
+  if (!argumentsJson) return {};
+  try {
+    const parsed: unknown = JSON.parse(argumentsJson);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 办公模式只展示业务可读的"做了什么改动"摘要，不展示原始 JSON / 数据。 */
+function summarizeToolCall(toolName: string, argumentsJson: string): string {
+  const args = parseToolArguments(argumentsJson);
+  const name = toolShortName(toolName);
+  const file = fileLabel(args.path) || fileLabel(args.left_path) || fileLabel(args.right_path);
+  switch (name) {
+    case 'list_sheets':
+      return file ? `已查看「${file}」的工作表结构` : '已查看工作表结构';
+    case 'read_table':
+      return `已读取${file ? `「${file}」` : ''}${args.sheet ? `的「${String(args.sheet)}」` : ''}数据`;
+    case 'diff_tables':
+      return `已完成两表差异比对${args.key_column ? `（主键：${String(args.key_column)}）` : ''}`;
+    case 'write_result':
+      return `已生成差异表「${String(args.output_name || '差异表.xlsx')}」`;
+    case 'format_summary':
+      return '已整理对账结果摘要';
+    case 'make_artifact':
+      return `已生成文件「${String(args.name || '生成文件')}」`;
+    default:
+      {
+        const keys = Object.keys(args).filter((key) => !/secret|password|token/i.test(key)).slice(0, 5);
+        return `自定义工具「${toolName}」${keys.length ? `（参数项：${keys.join('、')}）` : ''}；可在编码模式查看参数`;
+      }
+  }
+}
+
+const LEFT_PANE_WIDTH_KEY = 'plugento.workbench.leftPaneWidth';
+const RIGHT_PANE_WIDTH_KEY = 'plugento.workbench.rightPaneWidth';
+const LEFT_PANE_DEFAULT = 264;
+const RIGHT_PANE_DEFAULT = 292;
+const LEFT_PANE_MIN = 200;
+const LEFT_PANE_MAX = 480;
+const RIGHT_PANE_MIN = 200;
+const RIGHT_PANE_MAX = 560;
+const CENTER_PANE_MIN = 360;
+const ARTIFACT_PANE_HIDDEN_BELOW = 960;
+
+function clampPaneWidth(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function readPaneWidth(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) ? clampPaneWidth(parsed, min, max) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function maxPaneWidthFor(side: 'left' | 'right', viewport: number, leftWidth: number, rightWidth: number): number {
+  const centerMin = Math.min(CENTER_PANE_MIN, Math.max(0, Math.floor(viewport * 0.5)));
+  const rightOccupied = viewport <= ARTIFACT_PANE_HIDDEN_BELOW ? 0 : rightWidth;
+  const other = side === 'left' ? rightOccupied : leftWidth;
+  const min = side === 'left' ? LEFT_PANE_MIN : RIGHT_PANE_MIN;
+  const max = side === 'left' ? LEFT_PANE_MAX : RIGHT_PANE_MAX;
+  return Math.max(min, Math.min(max, viewport - other - centerMin));
+}
+
 export default function App() {
   const { token: antdToken } = theme.useToken();
   const [token, setToken] = useState<string | null>(null);
@@ -121,6 +228,14 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [leftPaneWidth, setLeftPaneWidth] = useState(() =>
+    readPaneWidth(LEFT_PANE_WIDTH_KEY, LEFT_PANE_DEFAULT, LEFT_PANE_MIN, LEFT_PANE_MAX),
+  );
+  const [rightPaneWidth, setRightPaneWidth] = useState(() =>
+    readPaneWidth(RIGHT_PANE_WIDTH_KEY, RIGHT_PANE_DEFAULT, RIGHT_PANE_MIN, RIGHT_PANE_MAX),
+  );
+  const [workMode, setWorkMode] = useState<WorkMode>(readWorkMode);
+  const [dragActive, setDragActive] = useState(false);
 
   const uploading = uploadingCount > 0;
 
@@ -145,6 +260,54 @@ export default function App() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, streamingText, toolCards, pendingConfirmation]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LEFT_PANE_WIDTH_KEY, String(leftPaneWidth));
+    } catch {}
+  }, [leftPaneWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(RIGHT_PANE_WIDTH_KEY, String(rightPaneWidth));
+    } catch {}
+  }, [rightPaneWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORK_MODE_KEY, workMode);
+    } catch {}
+  }, [workMode]);
+
+  useEffect(() => {
+    const clampToViewport = () => {
+      setLeftPaneWidth((width) => {
+        const next = clampPaneWidth(width, LEFT_PANE_MIN,
+          maxPaneWidthFor('left', window.innerWidth, width, rightPaneWidth));
+        return next === width ? width : next;
+      });
+      setRightPaneWidth((width) => {
+        const next = clampPaneWidth(width, RIGHT_PANE_MIN,
+          maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width));
+        return next === width ? width : next;
+      });
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, [leftPaneWidth, rightPaneWidth]);
+
+  useEffect(() => {
+    const preventFileDrop = (event: DragEvent) => {
+      if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) event.preventDefault();
+    };
+    window.addEventListener('dragover', preventFileDrop);
+    window.addEventListener('drop', preventFileDrop);
+    return () => {
+      window.removeEventListener('dragover', preventFileDrop);
+      window.removeEventListener('drop', preventFileDrop);
+    };
+  }, []);
 
   async function loadSessions(activeToken: string) {
     const result = await apiRequest<PageResult<Session>>('/api/v1/sessions?page=1&size=100', activeToken);
@@ -243,6 +406,32 @@ export default function App() {
     } finally {
       setUploadingCount((count) => count - 1);
     }
+  }
+
+  function handleFileDragEnter(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    setDragActive(true);
+  }
+
+  function handleFileDragOver(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleFileDragLeave(event: ReactDragEvent<HTMLDivElement>) {
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) return;
+    setDragActive(false);
+  }
+
+  function handleFileDrop(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    setDragActive(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 0) void Promise.all(files.map((file) => uploadFile(file)));
   }
 
   function toggleSkill(skill: Skill) {
@@ -495,10 +684,20 @@ export default function App() {
 
   const toolChainItems: ThoughtChainItemType[] = toolCards.map((card) => ({
     key: String(card.stepId),
-    title: card.toolName,
+    title: workMode === 'office' ? (TOOL_TITLES[toolShortName(card.toolName)] ?? card.toolName) : card.toolName,
     description: card.status === 'running' ? '执行中…' : card.status === 'done' ? '完成' : '失败',
     status: card.status === 'running' ? 'loading' : card.status === 'done' ? 'success' : 'error',
-    content: card.argumentsJson ? <pre className="plugento-tool-args">{card.argumentsJson}</pre> : undefined,
+    content:
+      workMode === 'office' ? (
+        <Typography.Text type="secondary" className="plugento-tool-summary">
+          数据改动：{summarizeToolCall(card.toolName, card.argumentsJson)}
+        </Typography.Text>
+      ) : card.argumentsJson ? (
+        <details className="plugento-code-details">
+          <summary>查看工具参数</summary>
+          <pre className="plugento-tool-args">{card.argumentsJson}</pre>
+        </details>
+      ) : undefined,
   }));
 
   const renderSessionRow = (session: Session) => (
@@ -514,9 +713,33 @@ export default function App() {
     </button>
   );
 
+  function startPaneResize(side: 'left' | 'right', event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = side === 'left' ? leftPaneWidth : rightPaneWidth;
+    const maxForSide = maxPaneWidthFor(side, window.innerWidth, leftPaneWidth, rightPaneWidth);
+    const onMove = (moveEvent: PointerEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const next = side === 'left' ? startWidth + delta : startWidth - delta;
+      if (side === 'left') setLeftPaneWidth(clampPaneWidth(next, LEFT_PANE_MIN, maxForSide));
+      else setRightPaneWidth(clampPaneWidth(next, RIGHT_PANE_MIN, maxForSide));
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      document.body.classList.remove('plugento-pane-resizing');
+    };
+    document.body.classList.add('plugento-pane-resizing');
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+
   return (
     <Layout className="plugento-web-shell" style={{ height: '100vh' }}>
-      <Layout.Sider className="plugento-web-sider" width={264} theme="light">
+      <Layout.Sider className="plugento-web-sider" width={leftPaneWidth} theme="light">
         <Flex vertical gap={10} style={{ height: '100%', padding: '14px 12px' }}>
           <Flex align="center" justify="space-between" style={{ padding: '0 4px' }}>
             <Flex align="center" gap={10}>
@@ -652,6 +875,27 @@ export default function App() {
         </Flex>
       </Layout.Sider>
 
+      <div
+        className="plugento-pane-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整左侧栏宽度"
+        aria-valuenow={leftPaneWidth}
+        aria-valuemin={LEFT_PANE_MIN}
+        aria-valuemax={LEFT_PANE_MAX}
+        tabIndex={0}
+        title="拖动调整左侧栏宽度，双击恢复默认"
+        onPointerDown={(event) => startPaneResize('left', event)}
+        onDoubleClick={() => setLeftPaneWidth(LEFT_PANE_DEFAULT)}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          setLeftPaneWidth((width) => clampPaneWidth(
+            width + (event.key === 'ArrowLeft' ? -16 : 16), LEFT_PANE_MIN,
+            maxPaneWidthFor('left', window.innerWidth, width, rightPaneWidth)));
+        }}
+      />
+
       <Layout className="plugento-web-body" style={{ minWidth: 0 }}>
         <Layout.Header
           className="plugento-web-header"
@@ -686,11 +930,34 @@ export default function App() {
               )}
             </div>
           </div>
-          <Badge status={busy ? 'processing' : 'success'} text={busy ? '运行中' : '就绪'} />
+          <Space size={12}>
+            <Segmented
+              size="small"
+              value={workMode}
+              onChange={(value) => setWorkMode(value as WorkMode)}
+              options={[
+                { label: '办公模式', value: 'office' },
+                { label: '编码模式', value: 'code' },
+              ]}
+            />
+            <Badge status={busy ? 'processing' : 'success'} text={busy ? '运行中' : '就绪'} />
+          </Space>
         </Layout.Header>
 
         <Layout.Content className="plugento-web-content" style={{ display: 'flex', minHeight: 0, overflow: 'hidden' }}>
-          <div className="plugento-chat-main">
+          <div
+            className={`plugento-chat-main${dragActive ? ' is-drop-target' : ''}`}
+            onDragEnter={handleFileDragEnter}
+            onDragOver={handleFileDragOver}
+            onDragLeave={handleFileDragLeave}
+            onDrop={handleFileDrop}
+          >
+            {dragActive && (
+              <div className="plugento-drop-overlay">
+                <PaperClipOutlined style={{ fontSize: 28 }} />
+                <Typography.Text strong>松开鼠标，上传附件</Typography.Text>
+              </div>
+            )}
             <div className="plugento-messages" ref={scrollRef}>
               {messages.length === 0 && !streamingText && toolCards.length === 0 && !pendingConfirmation ? (
                 <Flex align="center" justify="center" style={{ height: '100%' }}>
@@ -725,13 +992,19 @@ export default function App() {
                       title={
                         <Space>
                           <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                          需要确认：{pendingConfirmation.toolName}
+                          需要确认：{workMode === 'office' ? (TOOL_TITLES[toolShortName(pendingConfirmation.toolName)] ?? pendingConfirmation.toolName) : pendingConfirmation.toolName}
                         </Space>
                       }
                     >
                       <Flex vertical gap={8}>
                         <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
-                        <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                        {workMode === 'office' ? (
+                          <Typography.Text type="secondary" className="plugento-tool-summary">
+                            数据改动：{summarizeToolCall(pendingConfirmation.toolName, pendingConfirmation.argumentsJson)}
+                          </Typography.Text>
+                        ) : (
+                          <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                        )}
                         <Space>
                           <Button type="primary" icon={<CheckOutlined />} onClick={() => void decideConfirmation(true)}>
                             同意执行
@@ -818,7 +1091,28 @@ export default function App() {
             </div>
           </div>
 
-          <aside className="plugento-artifacts">
+          <div
+            className="plugento-pane-resizer plugento-pane-resizer-right"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整产出文件区宽度"
+            aria-valuenow={rightPaneWidth}
+            aria-valuemin={RIGHT_PANE_MIN}
+            aria-valuemax={RIGHT_PANE_MAX}
+            tabIndex={0}
+            title="拖动调整产出文件区宽度，双击恢复默认"
+            onPointerDown={(event) => startPaneResize('right', event)}
+            onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              setRightPaneWidth((width) => clampPaneWidth(
+                width - (event.key === 'ArrowLeft' ? -16 : 16), RIGHT_PANE_MIN,
+                maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width)));
+            }}
+          />
+
+          <aside className="plugento-artifacts" style={{ width: rightPaneWidth }}>
             <Flex
               align="center"
               justify="space-between"
