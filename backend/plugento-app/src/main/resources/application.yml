@@ -88,6 +88,10 @@ plugento:
     allowed-origins:
       - http://localhost:5173
       - http://localhost:5174
+  e2e:
+    base-url: ${E2E_BASE_URL:http://localhost:8080}
+    username: ${E2E_USERNAME:}
+    password: ${E2E_PASSWORD:}
 
 management:
   endpoints:

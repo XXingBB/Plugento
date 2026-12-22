@@ -182,6 +182,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 环境变量 | 说明 |
 | --- | --- |
 | `PLUGENTO_TEST_DB_URL` / `_USER` / `_PASSWORD` 🔒 | 测试库连接，仅 `scripts/test-db.sh` 从 `backend/config/test-db.local.env` 读取或由 CI 注入 |
+| `E2E_BASE_URL` | 前端 E2E 目标地址（默认 `http://localhost:8080`，`frontend/e2e` 使用） |
+| `E2E_USERNAME` / `E2E_PASSWORD` 🔒 | 前端 E2E 登录凭据，必须由环境提供（不写默认值） |
 
 ### 5.7 本地敏感配置示例文件
 
