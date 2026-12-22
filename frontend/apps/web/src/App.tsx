@@ -176,6 +176,7 @@ const LEFT_PANE_MAX = 480;
 const RIGHT_PANE_MIN = 200;
 const RIGHT_PANE_MAX = 560;
 const CENTER_PANE_MIN = 360;
+const ARTIFACT_PANE_HIDDEN_BELOW = 960;
 
 function clampPaneWidth(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -189,6 +190,15 @@ function readPaneWidth(key: string, fallback: number, min: number, max: number):
   } catch {
     return fallback;
   }
+}
+
+function maxPaneWidthFor(side: 'left' | 'right', viewport: number, leftWidth: number, rightWidth: number): number {
+  const centerMin = Math.min(CENTER_PANE_MIN, Math.max(0, Math.floor(viewport * 0.5)));
+  const rightOccupied = viewport <= ARTIFACT_PANE_HIDDEN_BELOW ? 0 : rightWidth;
+  const other = side === 'left' ? rightOccupied : leftWidth;
+  const min = side === 'left' ? LEFT_PANE_MIN : RIGHT_PANE_MIN;
+  const max = side === 'left' ? LEFT_PANE_MAX : RIGHT_PANE_MAX;
+  return Math.max(min, Math.min(max, viewport - other - centerMin));
 }
 
 export default function App() {
@@ -265,6 +275,24 @@ export default function App() {
       window.localStorage.setItem(WORK_MODE_KEY, workMode);
     } catch {}
   }, [workMode]);
+
+  useEffect(() => {
+    const clampToViewport = () => {
+      setLeftPaneWidth((width) => {
+        const next = clampPaneWidth(width, LEFT_PANE_MIN,
+          maxPaneWidthFor('left', window.innerWidth, width, rightPaneWidth));
+        return next === width ? width : next;
+      });
+      setRightPaneWidth((width) => {
+        const next = clampPaneWidth(width, RIGHT_PANE_MIN,
+          maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width));
+        return next === width ? width : next;
+      });
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, [leftPaneWidth, rightPaneWidth]);
 
   useEffect(() => {
     const preventFileDrop = (event: DragEvent) => {
@@ -687,10 +715,7 @@ export default function App() {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = side === 'left' ? leftPaneWidth : rightPaneWidth;
-    const maxForSide =
-      side === 'left'
-        ? Math.min(LEFT_PANE_MAX, Math.max(LEFT_PANE_MIN, window.innerWidth - rightPaneWidth - CENTER_PANE_MIN))
-        : Math.min(RIGHT_PANE_MAX, Math.max(RIGHT_PANE_MIN, window.innerWidth - leftPaneWidth - CENTER_PANE_MIN));
+    const maxForSide = maxPaneWidthFor(side, window.innerWidth, leftPaneWidth, rightPaneWidth);
     const onMove = (moveEvent: PointerEvent) => {
       const delta = moveEvent.clientX - startX;
       const next = side === 'left' ? startWidth + delta : startWidth - delta;
@@ -862,7 +887,9 @@ export default function App() {
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
-          setLeftPaneWidth((width) => clampPaneWidth(width + (event.key === 'ArrowLeft' ? -16 : 16), LEFT_PANE_MIN, LEFT_PANE_MAX));
+          setLeftPaneWidth((width) => clampPaneWidth(
+            width + (event.key === 'ArrowLeft' ? -16 : 16), LEFT_PANE_MIN,
+            maxPaneWidthFor('left', window.innerWidth, width, rightPaneWidth)));
         }}
       />
 
@@ -1076,7 +1103,9 @@ export default function App() {
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
-              setRightPaneWidth((width) => clampPaneWidth(width - (event.key === 'ArrowLeft' ? -16 : 16), RIGHT_PANE_MIN, RIGHT_PANE_MAX));
+              setRightPaneWidth((width) => clampPaneWidth(
+                width - (event.key === 'ArrowLeft' ? -16 : 16), RIGHT_PANE_MIN,
+                maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width)));
             }}
           />
 
