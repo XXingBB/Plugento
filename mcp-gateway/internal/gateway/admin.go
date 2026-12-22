@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -54,6 +55,8 @@ func (g *Gateway) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		g.adminRefreshServer(w, r, parts[1])
 	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "tools" && r.Method == http.MethodGet:
 		g.adminServerTools(w, r, parts[1])
+	case len(parts) == 4 && parts[0] == "servers" && parts[2] == "tools" && parts[3] == "call" && r.Method == http.MethodPost:
+		g.adminCallTool(w, r, parts[1])
 	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "oauth":
 		switch r.Method {
 		case http.MethodGet:
@@ -264,6 +267,36 @@ func (g *Gateway) adminServerTools(w http.ResponseWriter, r *http.Request, ref s
 		"toolsFetchedAt": server.ToolsFetchedAt,
 		"lastError":      server.LastError,
 		"lastCheckedAt":  server.LastCheckedAt,
+	})
+}
+
+type adminToolCallInput struct {
+	Tool        string          `json:"tool"`
+	Arguments   json.RawMessage `json:"arguments"`
+	WorkspaceID int64           `json:"workspaceId"`
+	RunID       string          `json:"runId"`
+	SessionID   string          `json:"sessionId"`
+	ToolCallID  string          `json:"toolCallId"`
+	UserID      int64           `json:"userId"`
+	UserToken   string          `json:"userToken"`
+}
+
+// adminCallTool 供管理端按 Server 试调用单个工具；与数据面共用限流/熔断/凭据/OAuth/日志/事件链路。
+func (g *Gateway) adminCallTool(w http.ResponseWriter, r *http.Request, ref string) {
+	var input adminToolCallInput
+	if err := decodeBody(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误："+err.Error())
+		return
+	}
+	tool := strings.TrimSpace(input.Tool)
+	if tool == "" {
+		writeError(w, http.StatusBadRequest, "tool 不能为空")
+		return
+	}
+	g.serveToolsCall(w, r, callRequest{
+		WorkspaceID: input.WorkspaceID, SessionID: input.SessionID, RunID: input.RunID,
+		ToolCallID: input.ToolCallID, ServerRef: ref, Tool: tool, Arguments: input.Arguments,
+		UserID: input.UserID, UserToken: input.UserToken,
 	})
 }
 

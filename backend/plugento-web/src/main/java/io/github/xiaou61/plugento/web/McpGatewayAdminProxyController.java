@@ -58,7 +58,7 @@ public class McpGatewayAdminProxyController {
     }
 
     @AuditAction(action = "mcp-gateway.config", description = "修改 MCP 网关配置", targetType = "mcp-gateway")
-    @RequestMapping(value = "/**", method = {RequestMethod.POST, RequestMethod.PATCH, RequestMethod.DELETE})
+    @RequestMapping(value = "/**", method = {RequestMethod.POST, RequestMethod.PUT, RequestMethod.PATCH, RequestMethod.DELETE})
     public void proxyWrite(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String rest = restPath(request);
         if (!allowedPath(rest)) {

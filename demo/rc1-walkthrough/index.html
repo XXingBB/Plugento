@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugento 0.0.1-rc.1 演示副本 · 月末供应商对账</title>
+<style>
+:root { --blue:#2563eb; --blue-dark:#1d4ed8; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f1f5fb; --card:#ffffff; }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,-apple-system,sans-serif; color:var(--ink); background:var(--bg); overflow:hidden; }
+#deck { height:100vh; width:100vw; position:relative; }
+.progress { position:fixed; top:0; left:0; height:3px; background:var(--blue); width:0; z-index:30; transition:width .25s ease; }
+.slide { position:absolute; inset:0; display:flex; flex-direction:column; padding:28px 46px 70px; opacity:0; visibility:hidden; transform:translateY(8px); transition:opacity .25s ease, transform .25s ease; background:var(--bg); }
+.slide.active { opacity:1; visibility:visible; transform:none; }
+.chapter { font-size:12px; letter-spacing:.18em; text-transform:uppercase; color:var(--blue); font-weight:700; margin-bottom:14px; }
+.content { flex:1; display:flex; gap:28px; min-height:0; align-items:stretch; }
+.copy { width:34%; min-width:320px; display:flex; flex-direction:column; justify-content:center; }
+.no-img .copy { width:100%; max-width:1280px; margin:0 auto; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 8px; letter-spacing:-.01em; }
+.subtitle { color:var(--muted); font-size:15px; margin:0 0 18px; }
+ul { margin:0; padding-left:20px; }
+li { margin:0 0 10px; font-size:14.5px; line-height:1.6; }
+.narration { margin:20px 0 0; padding:12px 14px; border-radius:10px; background:#e8f0ff; border:1px solid #c7d9ff; color:#1e3a8a; font-size:13px; line-height:1.6; }
+.narration span { display:inline-block; font-weight:700; margin-right:8px; color:var(--blue-dark); }
+.shots { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:12px; }
+.shots img { max-width:100%; max-height:calc(100vh - 130px); border-radius:12px; border:1px solid var(--line); box-shadow:0 18px 48px rgba(15,23,42,.16); object-fit:contain; background:#fff; }
+.shots.multi { align-items:stretch; }
+.shots.multi a { flex:1; display:flex; align-items:center; justify-content:center; }
+.shots.multi img { max-height:calc(100vh - 150px); }
+table.cov { width:100%; border-collapse:collapse; font-size:12.5px; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 8px 28px rgba(15,23,42,.08); }
+table.cov th, table.cov td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+table.cov th { background:#eff6ff; color:#1e40af; font-size:12px; }
+table.cov tr:last-child td { border-bottom:none; }
+.cover-tag { display:inline-block; font-size:12px; color:var(--blue-dark); background:#e0edff; padding:3px 10px; border-radius:999px; margin-bottom:12px; font-weight:600; }
+.cover .content { align-items:center; }
+.cover .copy { justify-content:center; }
+.cover h1 { font-size:40px; }
+.cover .subtitle { font-size:18px; }
+footer { position:fixed; left:0; right:0; bottom:0; height:56px; display:flex; align-items:center; justify-content:space-between; padding:0 22px; background:rgba(255,255,255,.92); border-top:1px solid var(--line); backdrop-filter:blur(8px); z-index:20; }
+.brand { font-size:12px; color:var(--muted); letter-spacing:.04em; }
+.nav { display:flex; align-items:center; gap:10px; }
+.nav button { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+.nav button:hover { border-color:var(--blue); color:var(--blue); }
+.nav button:disabled { opacity:.4; cursor:default; }
+.counter { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); min-width:86px; text-align:center; }
+.toast { position:fixed; right:18px; top:18px; font-size:12px; color:var(--muted); z-index:25; }
+@media (max-width: 980px) { body { overflow:auto; } #deck { height:auto; } .slide { position:relative; opacity:1; visibility:visible; transform:none; min-height:100vh; padding:24px 20px 70px; display:none; } .slide.active { display:flex; } .content { flex-direction:column; } .copy { width:100% !important; } .shots img { max-height:56vh; } }
+@media print { html, body { overflow:visible; height:auto; background:#fff; } #deck { height:auto; position:static; } .slide { position:relative; inset:auto; display:flex !important; opacity:1 !important; visibility:visible !important; transform:none !important; page-break-after:always; break-after:page; height:100vh; padding:26px 40px; } .slide:last-child { page-break-after:auto; break-after:auto; } footer, .progress, .toast { display:none !important; } .shots img { box-shadow:none; max-height:78vh; } }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="toast">← → 翻页 · 点击截图查看原图</div>
+<div id="deck">
+
+    <section class="slide cover " data-index="0">
+      <div class="chapter">开场</div>
+      <div class="content">
+        <div class="copy">
+          <h1>Plugento 0.0.1-rc.1 演示副本</h1>
+          <p class="subtitle">「月末供应商对账」：一个业务场景串起全部核心能力</p>
+          <ul><li>角色：管理员 admin（IT/实施） + 业务员 finance01（财务专员-小李）</li><li>主线：组织与配置 → 网关与插件 → Agent 与技能 → 工作台业务闭环 → 定时触发 → 运行治理与审计</li><li>全部截图来自真实演示环境（ego-browser 操作留档，2026-12-22），未提交任何真实凭据</li></ul>
+          <p class='narration'><span>旁白</span>这是 Plugento 0.0.1-rc.1 的演示副本。我们用一个真实的业务场景——月末供应商对账——把工作台、插件、MCP 网关、模型路由、外部运行底座、定时任务、运行追踪与审计全部串起来。</p>
+        </div>
+        <div class='shots'><a href='images/18-run-done.png' target='_blank'><img src='images/18-run-done.png' alt='18-run-done.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="1">
+      <div class="chapter">开场</div>
+      <div class="content">
+        <div class="copy">
+          <h1>为什么是「月末供应商对账」</h1>
+          <p class="subtitle">把 14 个槽位、插件、网关、外部底座、定时与治理放进同一条业务链路</p>
+          <ul><li>业务痛点：财务每月要拿「财务台账」与「供应商对账单」按单号逐条核对，人工找缺失与金额不一致，再写报告</li><li>解决方式：Excel 插件做表格比对、MCP 网关接 ERP 能力、报告插件做汇总、Agent 组合技能与插件、写操作人工确认</li><li>延伸闭环：定时任务自动发起对账；外部 Claude Code 底座处理代码类任务；运行追踪与操作日志全链路可查</li></ul>
+          <p class='narration'><span>旁白</span>为什么选这个场景？因为它天然需要表格处理、系统查询、报告生成、人工确认和定时执行，刚好把 Plugento 的核心能力全部用到。</p>
+        </div>
+        <div class='shots'><a href='images/14-workbench-home.png' target='_blank'><img src='images/14-workbench-home.png' alt='14-workbench-home.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="2">
+      <div class="chapter">筹备 · 组织与配置</div>
+      <div class="content">
+        <div class="copy">
+          <h1>成员管理：新增业务员</h1>
+          <p class="subtitle">ADMIN / MEMBER 权限边界 · 工作台与管理端共用会话账号</p>
+          <ul><li>admin 为工作区新增成员 finance01（显示名：财务专员-小李，角色 MEMBER）</li><li>ADMIN 可访问管理端全部功能；MEMBER 仅使用工作台；登录/登出均写入操作日志</li><li>工作台与管理端共用同一套 HttpOnly Cookie 会话</li></ul>
+          <p class='narration'><span>旁白</span>第一步由管理员在成员管理里新增业务员 finance01，角色是 MEMBER；后续对账操作都由这位业务员在工作台完成。</p>
+        </div>
+        <div class='shots'><a href='images/03-members.png' target='_blank'><img src='images/03-members.png' alt='03-members.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="3">
+      <div class="chapter">筹备 · 组织与配置</div>
+      <div class="content">
+        <div class="copy">
+          <h1>技能市场：沉淀「供应商月度对账」口径</h1>
+          <p class="subtitle">自定义技能可编辑、启停、删除；插件技能随扩展加载</p>
+          <ul><li>新建自定义技能「供应商月度对账」（key：supplier-reconcile-monthly）</li><li>技能提示词固化了 5 步对账口径：读表 → 比对 → 确认写差异表 → 报告汇总 → 网关生成文本报告</li><li>同时保留插件技能「两表对账」与官方模板市场（5 个模板一键安装）</li></ul>
+          <p class='narration'><span>旁白</span>接着把对账的口径沉淀成一个自定义技能：先读两张表的列名，再按单号比对，确认后写差异表，然后汇总并生成文本报告。</p>
+        </div>
+        <div class='shots'><a href='images/04-skills.png' target='_blank'><img src='images/04-skills.png' alt='04-skills.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="4">
+      <div class="chapter">筹备 · 组织与配置</div>
+      <div class="content">
+        <div class="copy">
+          <h1>模型配置：API Key 只写不回显，统一走路由网关</h1>
+          <p class="subtitle">OpenAI 兼容接口 · 上下文窗口 128,000 tokens · 设为默认模型</p>
+          <ul><li>新增模型「路由网关模型」：Base URL 指向本机模型路由网关，模型 deepseek-v4.1-flash，上下文窗口 128,000</li><li>API Key 只写不回显，列表仅显示「已配置」；设为工作区默认模型</li><li>后续所有对话流量都经过路由网关，因此可在网关页看到完整请求轨迹与上下文计量</li></ul>
+          <p class='narration'><span>旁白</span>模型配置里新增了一个默认模型，指向本机的模型路由网关，上下文窗口 128K，API Key 加密保存且只写不回显。</p>
+        </div>
+        <div class='shots'><a href='images/05-models.png' target='_blank'><img src='images/05-models.png' alt='05-models.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="5">
+      <div class="chapter">筹备 · 组织与配置</div>
+      <div class="content">
+        <div class="copy">
+          <h1>槽位绑定：14 个可插拔槽位</h1>
+          <p class="subtitle">Agent 运行能力 4 个 + 平台基础设施 10 个，多实现槽位可切换</p>
+          <ul><li>页面按作用域分两组展示全部 14 个槽位：HARNESS/CONTEXT/POLICY/TRIGGER 与 10 个平台基础设施</li><li>可切换槽位（如 POLICY、EXECUTOR）现场演示从「可信等级确认策略」切到「严格确认策略」并切回</li><li>切换即时生效并记录审计动作 slot.bind</li></ul>
+          <p class='narration'><span>旁白</span>槽位绑定页展示了全部 14 个可替换槽位，我们把确认策略临时切到严格模式再切回来，说明运行策略是不改代码就能替换的。</p>
+        </div>
+        <div class='shots'><a href='images/06-slots.png' target='_blank'><img src='images/06-slots.png' alt='06-slots.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="6">
+      <div class="chapter">筹备 · 组织与配置</div>
+      <div class="content">
+        <div class="copy">
+          <h1>运行底座：内置外部 Agent 底座</h1>
+          <p class="subtitle">Claude Code / Codex / Pi · ACP over Docker 云端沙箱</p>
+          <ul><li>三个内置外部底座以 ACP 协议运行在 Docker 云端沙箱：plugento-agent-runtime:latest</li><li>每个底座可配置命令、权限档（READ_ONLY / WORKSPACE_WRITE / FULL_AUTO）与非密钥/密钥环境变量</li><li>密钥环境变量只写不回显；新建 Agent 时可直接选择运行底座</li></ul>
+          <p class='narration'><span>旁白</span>运行底座页面列出了 Claude Code、Codex、Pi 三个外部底座，它们通过 ACP 协议在 Docker 沙箱里执行，后面我们会真的跑一次。</p>
+        </div>
+        <div class='shots'><a href='images/11-runtimes.png' target='_blank'><img src='images/11-runtimes.png' alt='11-runtimes.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="7">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>模型路由网关：实时流转与可观测</h1>
+          <p class="subtitle">多 Provider / Key、模型路由、客户端 Key、SSE 实时流转图</p>
+          <ul><li>已有 1 个 Provider、1 个模型路由、1 个客户端 Key（Plugento 工作台）与线上模型 Key</li><li>业务对话与定时任务共产生 17 次请求（15 成功 / 2 失败），Prompt Tokens 28.1K，缓存命中 16.8K</li><li>左侧流转图实时展示「客户端 → 网关决策 → Provider/Key → 上游模型」</li></ul>
+          <p class='narration'><span>旁白</span>模型路由网关页实时展示流量经过网关的路径。跑完对账和定时任务后，总请求数来到 17 次，Token、缓存命中和耗时都一目了然。</p>
+        </div>
+        <div class='shots'><a href='images/25-gateway-flow-after.png' target='_blank'><img src='images/25-gateway-flow-after.png' alt='25-gateway-flow-after.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="8">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>路由网关请求详情：路由轨迹 + 上下文窗口计量</h1>
+          <p class="subtitle">点击任意请求查看完整路由轨迹与上下文分块</p>
+          <ul><li>请求详情展示路由轨迹：线上模型网关 → deepseek-v4.1-flash，Key-A，优先级 1，耗时 2.81s</li><li>上下文窗口计量：已用 1.4%（1.8K / 128.0K tokens），提示词缓存命中 84.77%</li><li>分块明细：系统提示词 388、工具定义 1,351、工具结果 42、第 1 轮 32、剩余 126,188 tokens</li></ul>
+          <p class='narration'><span>旁白</span>点开一次请求，可以看到完整路由轨迹，以及上下文窗口是怎么被系统提示词、工具定义、工具结果和对话轮次一点点占用的。</p>
+        </div>
+        <div class='shots'><a href='images/25-gateway-request-detail.png' target='_blank'><img src='images/25-gateway-request-detail.png' alt='25-gateway-request-detail.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="9">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关：登记 Server 与工具代理</h1>
+          <p class="subtitle">远程 HTTP / 网关托管 stdio · 凭据注入 · 限流熔断 · 调用日志</p>
+          <ul><li>演示环境登记了 Mock MCP 测试服务（serverRef=mock-mcp，HTTP 传输，工具 8 个）</li><li>工具清单：echo / get_time / whoami / add / slow / fail / error / make_artifact</li><li>页面顶部为 SSE 实时流转，下方为 Server 卡片与调用日志（支持 runId / toolCallId 过滤）</li></ul>
+          <p class='narration'><span>旁白</span>MCP 网关把企业里已有的 MCP Server 统一登记、鉴权与代理。这里登记的是 Mock MCP 测试服务，提供 8 个工具，后面 Agent 会通过网关调用它们。</p>
+        </div>
+        <div class='shots'><a href='images/08-mcp-gateway.png' target='_blank'><img src='images/08-mcp-gateway.png' alt='08-mcp-gateway.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="10">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关：单工具试调用</h1>
+          <p class="subtitle">与 Agent 相同的网关链路：限流 / 熔断 / 凭据 / OAuth</p>
+          <ul><li>在「查看工具（8）」中点击 add 的「试调用」，传入 {&quot;a&quot;:12,&quot;b&quot;:30}</li><li>返回内容：12 + 30 = 42，structuredContent 同步返回 {&quot;a&quot;:12,&quot;b&quot;:30,&quot;sum&quot;:42}</li><li>调用写入调用日志与实时流转图，可用于验证网关可用性与治理行为</li></ul>
+          <p class='narration'><span>旁白</span>每个工具都可以直接试调用，走的是和 Agent 完全相同的网关链路，调用 add 立刻得到 42，并记入调用日志和实时流转图。</p>
+        </div>
+        <div class='shots'><a href='images/08-mcp-tool-result.png' target='_blank'><img src='images/08-mcp-tool-result.png' alt='08-mcp-tool-result.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="11">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关：按工作区注入凭据</h1>
+          <p class="subtitle">工作区凭据覆盖 · 密文只写不回显 · whoami 验证注入</p>
+          <ul><li>为工作区 1 配置凭据覆盖：Authorization: Bearer demo-erp-token，X-ERP-Workspace: ws-1-finance</li><li>以工作区 ID=1 试调用 whoami，上游收到的请求头包含注入的 Authorization 与 X-Erp-Workspace</li><li>凭据以加密形式保存，接口与审计均不回显明文；未配置覆盖的工作区回退 Server 级凭据</li></ul>
+          <p class='narration'><span>旁白</span>给工作区 1 配置一份独立的 ERP 凭据覆盖，再调用 whoami，可以看到上游真正收到的 Authorization 和 X-ERP-Workspace 就是注入的值。</p>
+        </div>
+        <div class='shots'><a href='images/08-mcp-whoami-ws-cred.png' target='_blank'><img src='images/08-mcp-whoami-ws-cred.png' alt='08-mcp-whoami-ws-cred.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="12">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关：OAuth / OBO 配置入口</h1>
+          <p class="subtitle">Client Credentials / Token Exchange / OBO 三种模式</p>
+          <ul><li>弹窗支持选择令牌模式（OAuth Client Credentials / Token Exchange RFC 8693 / OBO）</li><li>填写 Token 端点、Client ID / Secret（只写不回显）、Scope、Audience</li><li>换取到的令牌以 Authorization: Bearer 注入上游 MCP 请求，并按用户/配置缓存到过期前（演示仅展示配置入口，未接入真实 IdP）</li></ul>
+          <p class='narration'><span>旁白</span>OAuth/OBO 配置弹窗支持服务级令牌、令牌交换和 OBO 三种模式，密钥只写不回显；真实 IdP 联调不在本次演示范围。</p>
+        </div>
+        <div class='shots'><a href='images/08-mcp-oauth-dialog.png' target='_blank'><img src='images/08-mcp-oauth-dialog.png' alt='08-mcp-oauth-dialog.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="13">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>插件管理：上传 zip 安装</h1>
+          <p class="subtitle">工具插件卡片化 · 20MB 限制 · 防路径逃逸 · 版本归档</p>
+          <ul><li>演示环境已有 Excel（verified）、文本工具（community）两个目录插件</li><li>上传 report-tools-0.1.0.zip 安装「报告工具」第三方插件（含 config schema 与独立 Python SDK）</li><li>卡片展示版本、可信等级、接入方式（本地进程/网关）及配置 / 日志 / 版本 / 卸载 / 启停操作</li></ul>
+          <p class='narration'><span>旁白</span>插件管理里，我们上传一个第三方 zip 插件「报告工具」0.1.0，卡片立刻出现，后续可以用来做对账摘要汇总。</p>
+        </div>
+        <div class='shots'><a href='images/09-extensions-installed.png' target='_blank'><img src='images/09-extensions-installed.png' alt='09-extensions-installed.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="14">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>插件配置：普通值 + secret 加密不回显</h1>
+          <p class="subtitle">保存后懒重连使新配置生效 · 审计自动脱敏</p>
+          <ul><li>配置摘要前缀为「【月末对账】」，示例密钥写入后再次打开显示「已配置，留空保持不变」</li><li>secret 以 AES-256-GCM 加密保存，注入插件进程环境 PLUGENTO_CONFIG_*，接口不回显明文</li><li>配置变更记录审计动作 extension.config.update（后面在操作日志里能看到 apiToken 已脱敏为 ******）</li></ul>
+          <p class='narration'><span>旁白</span>给插件配置摘要前缀和一个密钥，保存后重新打开，密钥字段显示「已配置，留空保持不变」，不会回显明文。</p>
+        </div>
+        <div class='shots'><a href='images/09-ext-config-saved.png' target='_blank'><img src='images/09-ext-config-saved.png' alt='09-ext-config-saved.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="15">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>插件版本历史与回滚</h1>
+          <p class="subtitle">每次上传归档版本 · 可回滚到任意历史版本</p>
+          <ul><li>再次上传 report-tools-0.2.0.zip，列表升级到 v0.2.0，并保留 0.2.0 / 0.1.0 两个归档版本</li><li>点击「回滚到此版本」可回到 0.1.0，提示「已回滚到版本 0.1.0」，审计动作 extension.rollback</li><li>版本归档位于安装目录 .versions/&lt;id&gt;/，回滚覆盖运行目录并切换当前版本</li></ul>
+          <p class='narration'><span>旁白</span>再上传 0.2.0，版本历史里出现两个版本，我们回滚到 0.1.0，整个升级回滚链路都有版本归档和审计。</p>
+        </div>
+        <div class='shots'><a href='images/09-ext-versions.png' target='_blank'><img src='images/09-ext-versions.png' alt='09-ext-versions.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="16">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>从 MCP 网关接入：一键生成插件清单</h1>
+          <p class="subtitle">选择 Server、开放工具与可信等级，不复制凭据</p>
+          <ul><li>在「从 MCP 网关接入」中选择 Mock MCP 测试服务，插件 ID 填 mock-erp，名称为「ERP 查询（Mock MCP）」</li><li>开放工具留空表示暴露该 Server 全部工具；可信等级选择「已验证（只读自动执行、写操作需确认）」</li><li>接入后生成网关接入包插件（mcp.transport=gateway，serverRef=mock-mcp），凭据仍留在 MCP 网关统一管理</li></ul>
+          <p class='narration'><span>旁白</span>插件也可以不写代码，直接从 MCP 网关选择 Server 和工具一键接入；这次把 Mock MCP 以「已验证」等级接成 mock-erp 插件。</p>
+        </div>
+        <div class='shots'><a href='images/10-ext-from-mcp.png' target='_blank'><img src='images/10-ext-from-mcp.png' alt='10-ext-from-mcp.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="17">
+      <div class="chapter">接入 · 网关与插件</div>
+      <div class="content">
+        <div class="copy">
+          <h1>插件生命周期：启停与卸载</h1>
+          <p class="subtitle">仅管理端安装的非内置插件可卸载 · 卸载审计</p>
+          <ul><li>对文本工具执行停用→启用，验证启停切换与 extension.update 审计</li><li>对「报告工具」点击卸载→确认，提示「已卸载」并清理安装记录/配置/版本归档与安装目录</li><li>卸载接口同时拒绝内置或目录插件；如果同 id 目录插件存在，会恢复目录插件（PR #79 已合入）</li></ul>
+          <p class='narration'><span>旁白</span>插件可以随时启停，管理端安装的插件也可以卸载；卸载会清理安装记录、配置、版本归档和安装目录，并写入审计。</p>
+        </div>
+        <div class='shots'><a href='images/27-ext-uninstalled.png' target='_blank'><img src='images/27-ext-uninstalled.png' alt='27-ext-uninstalled.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="18">
+      <div class="chapter">搭建 · Agent 与技能</div>
+      <div class="content">
+        <div class="copy">
+          <h1>新建 Agent · 步骤 1：基本信息</h1>
+          <p class="subtitle">图标上传 · 名称 · 分类 · 运行底座</p>
+          <ul><li>上传自定义图标 recon-icon.png，名称「月末对账专员」，分类财务，运行底座自建（NATIVE）</li><li>运行底座下拉可选择内置 Claude Code / Codex / Pi 外部云端底座</li><li>简介：月末供应商对账：比对台账与对账单、生成差异表与文本报告</li></ul>
+          <p class='narration'><span>旁白</span>新建 Agent 是三步向导。第一步填名称、上传图标、选分类和运行底座。</p>
+        </div>
+        <div class='shots'><a href='images/12-agent-wizard-step1.png' target='_blank'><img src='images/12-agent-wizard-step1.png' alt='12-agent-wizard-step1.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="19">
+      <div class="chapter">搭建 · Agent 与技能</div>
+      <div class="content">
+        <div class="copy">
+          <h1>新建 Agent · 步骤 2：能力配置</h1>
+          <p class="subtitle">技能组合 · 插件范围 · 系统提示词</p>
+          <ul><li>组合技能选择「供应商月度对账」（supplier-reconcile-monthly）</li><li>可用插件限定 4 个：Excel 表格、ERP 查询（Mock MCP）、报告工具、文本工具；仅所选插件工具对该 Agent 可见</li><li>系统提示词限定财务对账角色、步骤与「写操作必须确认后执行」的边界</li></ul>
+          <p class='narration'><span>旁白</span>第二步选技能、限定可用插件范围并填写系统提示词。后面的运行日志里可以看到只有这 4 个插件的工具被交给了模型。</p>
+        </div>
+        <div class='shots'><a href='images/12-agent-wizard-step2.png' target='_blank'><img src='images/12-agent-wizard-step2.png' alt='12-agent-wizard-step2.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="20">
+      <div class="chapter">搭建 · Agent 与技能</div>
+      <div class="content">
+        <div class="copy">
+          <h1>新建 Agent · 步骤 3：确认发布</h1>
+          <p class="subtitle">确认摘要 · 设为默认 / 启用</p>
+          <ul><li>确认页汇总图标、名称、分类、运行底座、技能、可用插件与系统提示词</li><li>可选择设为默认 Agent 与启用开关，点击「创建 Agent」完成</li><li>同一向导还创建了「外部底座助手」（运行底座选择 Claude Code Docker 云端）</li></ul>
+          <p class='narration'><span>旁白</span>第三步确认摘要后创建，同时用同一向导还创建了一个外部底座助手。</p>
+        </div>
+        <div class='shots'><a href='images/12-agent-wizard-step3.png' target='_blank'><img src='images/12-agent-wizard-step3.png' alt='12-agent-wizard-step3.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="21">
+      <div class="chapter">搭建 · Agent 与技能</div>
+      <div class="content">
+        <div class="copy">
+          <h1>Agent 市场：多 Agent 与插件范围</h1>
+          <p class="subtitle">工作区 Agent + 官方模板市场 · 外部底座标签</p>
+          <ul><li>工作区 Agent：Excel 对账专员（默认）、通用办公助手、月末对账专员（财务，4 个可用插件）、外部底座助手（外部 · claude-code）</li><li>插件范围限定只对所选插件暴露工具：运行日志中该 Agent 的 tools 列表只包含 excel / report-tools / mock-erp（及后加入的 text-tools）</li><li>每个 Agent 可设为默认、编辑、删除；下方为 5 个官方 Agent 模板，一键安装到工作区</li></ul>
+          <p class='narration'><span>旁白</span>Agent 市场里能看到新建的「月末对账专员」和「外部底座助手」。注意每个 Agent 的可用插件是受限的，运行时只会把允许的插件工具交给模型。</p>
+        </div>
+        <div class='shots'><a href='images/12-agents-list.png' target='_blank'><img src='images/12-agents-list.png' alt='12-agents-list.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="22">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>工作台：成员会话与文件上传</h1>
+          <p class="subtitle">finance01 登录 · 选择 Agent · 上传两份 Excel</p>
+          <ul><li>业务员 finance01 登录工作台，左侧按 Agent 分组展示会话；选择「月末对账专员」新建会话</li><li>上传「财务台账_2026-12.xlsx」与「供应商对账单_2026-12.xlsx」两份附件</li><li>会话绑定 Agent 与技能「供应商月度对账」；输入消息后通过 SSE 流式返回过程与结果</li></ul>
+          <p class='narration'><span>旁白</span>切换到业务员 finance01，工作台里选择月末对账专员新建会话，上传财务台账与供应商对账单两份表格，然后发送一句对账请求。</p>
+        </div>
+        <div class='shots'><a href='images/15-workbench-session.png' target='_blank'><img src='images/15-workbench-session.png' alt='15-workbench-session.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="23">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>工具过程可见 + 写操作人工确认</h1>
+          <p class="subtitle">只读工具自动执行 · 写文件前弹确认卡</p>
+          <ul><li>模型依次调用 excel__list_sheets×2、excel__read_table×2、excel__diff_tables（只读，自动执行）</li><li>准备调用 excel__write_result 生成差异表时，按可信等级策略弹出确认卡，展示将写入的参数</li><li>点击「同意执行」后工具才真正写出 xlsx；拒绝则不会执行，确认过程记录 run.confirm 审计</li></ul>
+          <p class='narration'><span>旁白</span>模型先只读地列工作表、读表、比差异，这些自动执行；到写差异表这一步，系统弹出确认卡，必须业务员点「同意执行」才会真正生成文件。</p>
+        </div>
+        <div class='shots'><a href='images/16-confirm-card.png' target='_blank'><img src='images/16-confirm-card.png' alt='16-confirm-card.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="24">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关工具纳入同一确认流程</h1>
+          <p class="subtitle">mock-erp__make_artifact：网关写操作同样要确认</p>
+          <ul><li>确认差异表后，Agent 调用 report-tools__format_summary 汇总差异数量（3 条：缺失 2、不一致 1）</li><li>随后调用 MCP 网关插件工具 mock-erp__make_artifact，按「已验证」策略再次弹出确认卡</li><li>网关工具调用透传 workspaceId / runId / toolCallId，产物经网关上传回调登记到工作台产物区</li></ul>
+          <p class='narration'><span>旁白</span>汇总用了报告工具，随后模型通过 MCP 网关调用 make_artifact 生成文本版报告，因为它是写操作，同样需要确认。</p>
+        </div>
+        <div class='shots'><a href='images/17-confirm-gateway.png' target='_blank'><img src='images/17-confirm-gateway.png' alt='17-confirm-gateway.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="25">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>结果与产物：差异表 + 文本报告可下载</h1>
+          <p class="subtitle">3 条差异：A004 右表缺失、A006 左表缺失、A002 金额不一致</p>
+          <ul><li>一次 Run（Run#23）共 9 个步骤：1 次 LLM_CALL + 8 次 TOOL_CALL，全部成功</li><li>产出文件：供应商对账差异表_2026-12.xlsx（5.0 KB）与 供应商对账报告_2026-12.txt（1.3 KB）</li><li>下载校验：差异表 3 行 = A004 右表缺失 / A006 左表缺失 / A002 应付金额 850→900；文本报告含差异明细与处理建议</li></ul>
+          <p class='narration'><span>旁白</span>这一次运行一共 9 个步骤，最终产出两份文件：差异表 xlsx 和文本报告 txt。下载后校验，正好是 A004 缺失、A006 缺失和 A002 金额不一致这三条差异。</p>
+        </div>
+        <div class='shots'><a href='images/18-run-done.png' target='_blank'><img src='images/18-run-done.png' alt='18-run-done.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="26">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>信任等级：community 插件只读也要确认</h1>
+          <p class="subtitle">text-tools 为 community，所有工具调用前强制确认</p>
+          <ul><li>同一会话中让 Agent 调用 text-tools__word_count 统计文本字数</li><li>即使 word_count 标注为只读工具，由于 text-tools 可信等级为 community，仍弹出确认卡</li><li>确认后返回字符数 9、词数 1、行数 1；策略行为与「可信等级确认策略」一致</li></ul>
+          <p class='narration'><span>旁白</span>再试一个社区信任等级的插件 text-tools，它连只读工具也要先确认，确认后返回字数统计结果，说明信任等级策略确实生效。</p>
+        </div>
+        <div class='shots'><a href='images/19-community-confirm-clean.png' target='_blank'><img src='images/19-community-confirm-clean.png' alt='19-community-confirm-clean.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="27">
+      <div class="chapter">执行 · 工作台业务闭环</div>
+      <div class="content">
+        <div class="copy">
+          <h1>外部运行底座：Claude Code 在 Docker 沙箱内执行</h1>
+          <p class="subtitle">同一工作台 · 外部 Agent 标签 · 工具卡片</p>
+          <ul><li>业务员选择「外部底座助手」（外部 · claude-code）新建会话，输入任务后由 ACP 适配器在 Docker 沙箱启动 Claude Code</li><li>回复确认运行在 Docker 沙箱中：存在 /.dockerenv，主机名为容器 ID；执行过程显示 Terminal / 外部工具卡片</li><li>与 NATIVE Agent 共享会话列表、流式过程与运行记录；权限档 FULL_AUTO 由沙箱兜底</li></ul>
+          <p class='narration'><span>旁白</span>同一个工作台里还有外部底座助手，它在 Docker 沙箱里运行 Claude Code，回复中确认自己身处容器，执行过程同样以工具卡片展示。</p>
+        </div>
+        <div class='shots'><a href='images/20-external-running.png' target='_blank'><img src='images/20-external-running.png' alt='20-external-running.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="28">
+      <div class="chapter">自动化 · 定时触发</div>
+      <div class="content">
+        <div class="copy">
+          <h1>定时任务：每 30 秒自动发起对账待办 Run</h1>
+          <p class="subtitle">Cron（UTC，6 段）· 创建者身份 · 原子 claim 防多副本重复</p>
+          <ul><li>管理员创建定时任务「每 30 秒对账待办播报」：cron */30 * * * * *，绑定会话 26，提示词为输出对账待办清单</li><li>调度器按创建者 admin 身份向会话发起 Run：Run#27 于 09:24:36 启动、09:24:42 COMPLETED，Tokens 3572/724</li><li>列表展示下次执行 09:25:00、上次执行 09:24:42、最近错误 —；演示后把状态切为停用避免继续触发</li></ul>
+          <p class='narration'><span>旁白</span>定时任务页面创建一个每 30 秒执行一次的任务，调度器自动以创建者身份发起 Run，列表里上次执行时间与运行记录都能对上，然后我们把它停用。</p>
+        </div>
+        <div class='shots'><a href='images/21-scheduled-fired.png' target='_blank'><img src='images/21-scheduled-fired.png' alt='21-scheduled-fired.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="29">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>运行记录：步骤瀑布</h1>
+          <p class="subtitle">Trace ID · 9 个步骤耗时与入参/出参</p>
+          <ul><li>运行记录列表按时间展示 Run，详情抽屉含状态、会话、Tokens、起止时间与 Trace ID</li><li>步骤标签页展示 Run#23 的 9 个步骤瀑布：LLM_CALL 59.5s、8 个 TOOL_CALL（excel / report-tools / mock-erp）</li><li>每个步骤可展开查看请求与响应摘要；Trace 采样由环境变量控制（默认 0.2）</li></ul>
+          <p class='narration'><span>旁白</span>治理侧先看运行记录。Run#23 详情里有 Trace ID 和 9 个步骤的瀑布图，LLM 调用与 8 个工具调用各花了多少时间都清清楚楚。</p>
+        </div>
+        <div class='shots'><a href='images/22-run23-steps.png' target='_blank'><img src='images/22-run23-steps.png' alt='22-run23-steps.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="30">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>运行详情：事件流</h1>
+          <p class="subtitle">run.started / confirmation.* / run.finished</p>
+          <ul><li>事件标签页展示 Run 生命周期事件：run.started、confirmation.required、confirmation.decided、run.finished</li><li>run.finished 携带 completionTokens 1966 / promptTokens 17119 汇总</li><li>事件来自热路径 TraceRecorder 入队，异步批量落库，可采样；摘要与关键事件始终保留</li></ul>
+          <p class='narration'><span>旁白</span>运行详情的事件标签记录了启动、确认、完成等生命周期事件，完成事件里带着本次调用的 Token 汇总。</p>
+        </div>
+        <div class='shots'><a href='images/22-run23-events.png' target='_blank'><img src='images/22-run23-events.png' alt='22-run23-events.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="31">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>运行详情：关联审计日志</h1>
+          <p class="subtitle">同一 Run 的发起与两次人工确认</p>
+          <ul><li>审计日志标签页展示 Run#23 关联的 5 条审计：run.start、两次 run.confirm（09:19:59 / 09:20:19）等</li><li>操作人明确到业务员「财务专员-小李」，请求路径 /api/v1/runs/23/confirm</li><li>审计（强一致、不采样）与运行追踪（异步、可采样）通过 run_id / session_id 关联，可互查</li></ul>
+          <p class='narration'><span>旁白</span>审计标签页把同一个 Run 的发起和两次人工确认关联起来，审计强一致不采样，追踪异步可采样，两者分离又能互查。</p>
+        </div>
+        <div class='shots'><a href='images/22-run23-audit.png' target='_blank'><img src='images/22-run23-audit.png' alt='22-run23-audit.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="32">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>用量统计：Token 与耗时明细</h1>
+          <p class="subtitle">每次模型调用的 Prompt / Completion Tokens 与耗时</p>
+          <ul><li>顶部 4 个统计卡：模型调用次数、Prompt Tokens、Completion Tokens、平均耗时</li><li>明细分页展示每次模型调用：时间、模型 deepseek-v4.1-flash、Run ID、Prompt/Completion/总 Tokens、耗时（如 3,553 ms）</li><li>对账、追问、定时任务与外部底座产生的用量统一入库，供容量与成本分析</li></ul>
+          <p class='narration'><span>旁白</span>用量统计页把每次模型调用的 Token 和耗时列出来，顶部有汇总卡片，可以按 Run 追溯成本。</p>
+        </div>
+        <div class='shots'><a href='images/23-usage.png' target='_blank'><img src='images/23-usage.png' alt='23-usage.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="33">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>操作日志：统一审计 + 敏感字段脱敏</h1>
+          <p class="subtitle">筛选、请求参数脱敏、before/after diff、关联运行追踪</p>
+          <ul><li>操作日志覆盖 293 条记录：登录、扩展安装/配置/回滚/卸载、槽位切换、成员、Agent、技能、定时任务、run.confirm 等</li><li>按关键字 extension.config.update 筛选到本次插件配置操作，打开详情抽屉</li><li>请求参数与 before/after 差异中 apiToken 均脱敏为 ******；页面 IP 已做打码处理</li></ul>
+          <p class='narration'><span>旁白</span>操作日志把登录和所有写操作统一记录下来。筛选插件配置更新这一条，详情里既能看变更前后差异，又能看到密钥字段已经被脱敏成六个星号。</p>
+        </div>
+        <div class='shots'><a href='images/24-audit-detail.png' target='_blank'><img src='images/24-audit-detail.png' alt='24-audit-detail.png'></a></div>
+      </div>
+    </section>
+    <section class="slide " data-index="34">
+      <div class="chapter">治理 · 可观测与审计</div>
+      <div class="content">
+        <div class="copy">
+          <h1>MCP 网关：调用日志与实时流转回看</h1>
+          <p class="subtitle">对账 Run 的网关调用均留痕</p>
+          <ul><li>对账 Run 中 mock-erp__make_artifact、定时任务中的 mock-erp 调用都经网关代理并写入调用日志</li><li>实时流转区展示最近一次调用轨迹（get_time 成功 · 2ms）与活跃调用数</li><li>支持按 runId / toolCallId 过滤，便于从运行记录或审计反查网关侧调用</li></ul>
+          <p class='narration'><span>旁白</span>回到 MCP 网关页面，实时流转区显示最近一次调用，调用日志里也能按 runId 或 toolCallId 反查到对账与定时任务经过网关的每一次调用。</p>
+        </div>
+        <div class='shots'><a href='images/26-mcp-gateway-after.png' target='_blank'><img src='images/26-mcp-gateway-after.png' alt='26-mcp-gateway-after.png'></a></div>
+      </div>
+    </section>
+    <section class="slide no-img" data-index="35">
+      <div class="chapter">收尾</div>
+      <div class="content">
+        <div class="copy">
+          <h1>功能覆盖对照（rc.1 全部核心能力）</h1>
+          <p class="subtitle">每个功能都对应到剧本步骤与真实截图</p>
+          <table class='cov'><thead><tr><th>能力</th><th>本次演示中的用法</th><th>证据</th></tr></thead><tbody><tr><td>认证 / 成员与工作区</td><td>新增 MEMBER 成员 finance01，并用其登录工作台</td><td>03-members / 14-workbench-home</td></tr><tr><td>技能市场与自定义技能</td><td>创建「供应商月度对账」技能并绑定 Agent</td><td>04-skills / 12-agent-wizard-step2</td></tr><tr><td>模型配置 / 上下文窗口 / 密钥不回显</td><td>新增默认模型配置（128K，API Key 只写不回显，Base URL 指向路由网关）</td><td>05-models</td></tr><tr><td>14 个槽位可插拔</td><td>展示 14 槽位分组并切换/回切 POLICY</td><td>06-slots / 06-slots-switch</td></tr><tr><td>模型路由网关</td><td>聊天与定时任务流量经网关转发，查看实时流转、请求日志与上下文计量</td><td>25-gateway-flow-after / 25-gateway-request-detail</td></tr><tr><td>MCP 网关</td><td>mock-mcp 8 工具、单工具试调用 add=42、工作区凭据 whoami 注入、OAuth/OBO 弹窗、调用日志、产物回调</td><td>08-mcp-* / 26-mcp-gateway-after</td></tr><tr><td>插件生命周期</td><td>zip 上传安装、secret 配置、升级/回滚、日志、启停、卸载；从 MCP 网关一键接入 mock-erp</td><td>09-ext-* / 10-ext-* / 27-ext-*</td></tr><tr><td>多 Agent + 三步向导 + 图标上传 + 插件范围</td><td>创建月末对账专员与外部底座助手，插件范围限定 4 个插件</td><td>12-agent-wizard-* / 12-agents-list</td></tr><tr><td>工作台流式 / 工具 / 确认 / 文件 / 产物</td><td>上传两份 Excel，工具可见，写操作两次确认，产物下载并校验 3 条差异</td><td>15 / 16 / 17 / 18 / artifacts</td></tr><tr><td>信任等级策略</td><td>community 插件 text-tools 只读工具也强制确认</td><td>19-community-confirm-clean / 19-community-done-clean</td></tr><tr><td>定时任务</td><td>cron 每 30 秒触发 Run#27 COMPLETED，随后停用</td><td>21-scheduled-fired</td></tr><tr><td>运行追踪 / Trace / 事件 / 审计关联</td><td>Run#23 详情：9 步骤瀑布、事件流、5 条关联审计、Trace ID</td><td>22-runs-list / 22-run23-*</td></tr><tr><td>用量统计</td><td>20 条模型调用记录与 Token/耗时汇总</td><td>23-usage</td></tr><tr><td>审计与脱敏</td><td>293 条日志筛选、请求参数与 before/after 中 apiToken=******</td><td>24-audit-detail</td></tr><tr><td>已部署但未前台演示</td><td>审计日志保留清理（默认 0=关闭）、Trace 采样/Redis pending 周期接管、OTLP 上报、模型路由 Provider/Key/Route CRUD、OAuth 真实令牌换取</td><td>代码已部署，见 spec/ 与提交记录</td></tr><tr><td>未合入（不在本次演示）</td><td>Webhook 事件触发器（PR #83 处于冲突/待处理评审）</td><td>无</td></tr></tbody></table>
+          <p class='narration'><span>旁白</span>这张表把 rc.1 的核心功能和本次演示步骤、截图证据一一对照，方便验收和后续录制。</p>
+        </div>
+        
+      </div>
+    </section>
+    <section class="slide no-img" data-index="36">
+      <div class="chapter">收尾</div>
+      <div class="content">
+        <div class="copy">
+          <h1>结论与演示边界</h1>
+          <p class="subtitle">0.0.1-rc.1 业务闭环已跑通</p>
+          <ul><li>已实测跑通：成员/技能/模型/槽位/运行底座 → 模型路由网关与 MCP 网关 → 插件上传/配置/升级/回滚/接入/启停/卸载 → Agent 三步向导 → 工作台流式对话+工具过程+人工确认+产物下载 → 社区插件强制确认 → 外部 Claude Code 沙箱 → 定时任务自动 Run → 运行追踪/用量/审计脱敏</li><li>版本口径：演示环境已部署 master（含 #79/#81/#82/#84/#87 合并）+ 本地 MCP 网关提交（22a945d2、a53eea41），并应用新迁移 V20261221150000__scheduled_tasks</li><li>本次未纳入前台演示：Webhook 触发器 PR #83（仍有冲突/待评审）、OTLP 外部上报、审计日志保留清理定时器（默认关闭，代码已部署）、OAuth 真实令牌换取（仅展示配置入口）；text-tools 需要的 Python SDK 已补部署到服务器</li><li>产物副本：artifacts/ 下可直接打开差异表与文本报告；截图与旁白见 narration.md 与 images/</li></ul>
+          <p class='narration'><span>旁白</span>总结一下：这个场景已经在一个真实环境里跑通，所有核心能力都用到了。Webhook 触发器还没合并，OAuth 只展示了配置入口，其余都已实测。</p>
+        </div>
+        
+      </div>
+    </section>
+</div>
+<footer>
+  <div class="brand">Plugento 0.0.1-rc.1 · 演示副本 · 月末供应商对账 · 截图来自真实演示环境（已脱敏）</div>
+  <div class="nav">
+    <button id="prev">← 上一页</button>
+    <span class="counter" id="counter">1 / 37</span>
+    <button id="next">下一页 →</button>
+  </div>
+</footer>
+<script>
+const slides=[...document.querySelectorAll('.slide')];
+let idx=0;
+const counter=document.getElementById('counter');
+const progress=document.getElementById('progress');
+function show(i){
+  idx=Math.max(0,Math.min(slides.length-1,i));
+  slides.forEach((s,j)=>s.classList.toggle('active',j===idx));
+  counter.textContent=(idx+1)+' / '+slides.length;
+  progress.style.width=((idx+1)/slides.length*100)+'%';
+  location.hash='s'+(idx+1);
+  document.getElementById('prev').disabled=idx===0;
+  document.getElementById('next').disabled=idx===slides.length-1;
+}
+document.getElementById('prev').onclick=()=>show(idx-1);
+document.getElementById('next').onclick=()=>show(idx+1);
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='PageDown'||e.key===' '){ e.preventDefault(); show(idx+1); }
+  if(e.key==='ArrowLeft'||e.key==='ArrowUp'||e.key==='PageUp'){ e.preventDefault(); show(idx-1); }
+  if(e.key==='Home') show(0);
+  if(e.key==='End') show(slides.length-1);
+});
+if(location.hash&&location.hash.startsWith('#s')){ const n=parseInt(location.hash.slice(2),10); if(!isNaN(n)) show(n-1); else show(0); } else show(0);
+</script>
+</body>
+</html>
