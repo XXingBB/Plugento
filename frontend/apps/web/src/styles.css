@@ -284,6 +284,27 @@
   display: flex;
   flex-direction: column;
   background: #ffffff;
+  position: relative;
+}
+
+.plugento-chat-main.is-drop-target {
+  outline: 2px dashed var(--pl-primary);
+  outline-offset: -4px;
+}
+
+.plugento-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--pl-primary);
+  border-radius: 14px;
+  background: rgba(239, 246, 255, 0.94);
+  color: var(--pl-primary);
+  pointer-events: none;
 }
 
 .plugento-messages {
@@ -381,6 +402,17 @@ body.plugento-pane-resizing * {
   word-break: break-all;
   max-height: 140px;
   overflow: auto;
+}
+
+.plugento-tool-summary {
+  font-size: 13px;
+}
+
+.plugento-code-details summary {
+  cursor: pointer;
+  color: var(--pl-primary);
+  font-size: 12px;
+  margin-bottom: 6px;
 }
 
 @media (max-width: 960px) {

@@ -61,10 +61,12 @@ frontend/
 
 1. **左侧栏（默认 264px，可拖拽 200–480px）**（Hermes 风格按 Agent 分组）：顶部品牌 + 退出、全宽「新会话」按钮（使用当前选中的 Agent）；下方 `Agents` 列表按 Agent 分组：每个 Agent 是一张卡片（`AgentIcon`、名称、外部标签、`N 个对话`、该 Agent 下新建会话的 `+` 按钮、展开/收起箭头），当前 Agent 卡片蓝底高亮；卡片下方缩进展示该 Agent 的会话行（小圆点、标题单行省略、相对时间 `刚刚 / N分钟前 / N小时前 / N天前 / MM-DD`），当前会话浅蓝高亮；点击 Agent 卡片切换新会话目标 Agent；底部为用户信息卡（姓名 · 角色）。会话一次请求 `page=1&size=100` 后按 `agentProfileId` 分组，侧栏不再分页；没有 Agent 归属的会话归入「其他对话」组。
 2. **顶栏**：当前会话标题；当前 Agent 的图标/名称/分类/绑定技能；右侧运行状态徽标（运行中/就绪）。
-3. **聊天主区**：空状态 `Welcome`；消息 `Bubble`、流式增量；工具卡片 `ThoughtChain`（工具名、执行中/完成/失败、参数 JSON 折叠）；确认卡（工具名/参数/同意或拒绝按钮，调用 `POST /runs/{id}/confirm`）；输入区 `Sender` + 技能可勾选标签（选中一个，可取消）+ 附件上传列表 + 发送/取消运行。
+3. **聊天主区**：空状态 `Welcome`；消息 `Bubble`、流式增量；工具卡片 `ThoughtChain`（办公模式显示中文步骤名 + 「数据改动：…」摘要，不展示原始 JSON；编码模式显示原始工具名 + `<details>` 参数 JSON）；确认卡（工具名/参数/同意或拒绝按钮，调用 `POST /runs/{id}/confirm`）；输入区 `Sender` + 技能可勾选标签（选中一个，可取消）+ 附件上传列表 + 发送/取消运行；聊天主区可拖拽文件（`dragenter/dragover/drop`，显示「松开鼠标，上传附件」遮罩）上传。
 4. **产物/文件区（默认 292px，可拖拽 200–560px，窄屏 <960px 隐藏）**：上传附件、Agent 生成的 Artifacts，可下载（`GET /files/{id}/content`）。
 
 三栏可拖拽：左侧栏与聊天主区之间、聊天主区与产物区之间各有一条 `role="separator"` 分隔条，pointer 拖拽实时改宽、键盘 ←/→ 以 16px 步进、双击恢复默认；拖拽时保证中栏 ≥360px，宽度写入 `localStorage` 的 `plugento.workbench.leftPaneWidth` / `plugento.workbench.rightPaneWidth`（下次打开恢复）。
+
+工作模式：顶栏 `Segmented`「办公模式」（默认）/「编码模式」切换写入 `localStorage` 的 `plugento.workbench.workMode`；办公模式把工具调用折叠为业务可懂的「数据改动：已生成文件「xxx」」等摘要（不暴露原始参数 JSON），编码模式保留 Codex 式原始工具名 + 可展开参数块。
 
 交互流程：登录 → 加载 `/agents`、`/skills`、最近 100 条会话并按 Agent 分组 → 新建或打开会话 → 输入/选技能/传附件 → `POST /sessions/{id}/runs` → 订阅 `GET /runs/{id}/events` SSE，按事件类型更新消息、工具卡片、确认卡、产物 → `run.finished` 结束并刷新会话列表。确认卡使用严格策略时必现，未确认前 Run 停留 `WAITING_CONFIRMATION`。
 

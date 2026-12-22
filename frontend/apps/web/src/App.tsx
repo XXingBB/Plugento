@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { Agent, FileView, Message, PageResult, Session, SessionDetail, Skill, User } from '@plugento/core';
 import {
   apiLogin,
@@ -32,6 +38,7 @@ import {
   PlusOutlined,
   RightOutlined,
   RobotOutlined,
+  Segmented,
   Sender,
   Space,
   Tag,
@@ -97,6 +104,69 @@ function sortByUpdatedDesc(list: Session[]): Session[] {
   return [...list].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
+type WorkMode = 'office' | 'code';
+const WORK_MODE_KEY = 'plugento.workbench.workMode';
+const TOOL_TITLES: Record<string, string> = {
+  list_sheets: '查看工作表',
+  read_table: '读取表格',
+  diff_tables: '比对两张表',
+  write_result: '生成差异表',
+  format_summary: '整理对账摘要',
+  make_artifact: '生成文件',
+};
+
+function readWorkMode(): WorkMode {
+  try {
+    return window.localStorage.getItem(WORK_MODE_KEY) === 'code' ? 'code' : 'office';
+  } catch {
+    return 'office';
+  }
+}
+
+function toolShortName(toolName: string): string {
+  const index = toolName.lastIndexOf('__');
+  return index >= 0 ? toolName.slice(index + 2) : toolName;
+}
+
+function fileLabel(value: unknown): string {
+  const text = typeof value === 'string' ? value : '';
+  if (!text) return '';
+  return text.split(/[\\/]/).pop() || text;
+}
+
+function parseToolArguments(argumentsJson: string): Record<string, unknown> {
+  if (!argumentsJson) return {};
+  try {
+    const parsed: unknown = JSON.parse(argumentsJson);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 办公模式只展示业务可读的"做了什么改动"摘要，不展示原始 JSON / 数据。 */
+function summarizeToolCall(toolName: string, argumentsJson: string): string {
+  const args = parseToolArguments(argumentsJson);
+  const name = toolShortName(toolName);
+  const file = fileLabel(args.path) || fileLabel(args.left_path) || fileLabel(args.right_path);
+  switch (name) {
+    case 'list_sheets':
+      return file ? `已查看「${file}」的工作表结构` : '已查看工作表结构';
+    case 'read_table':
+      return `已读取${file ? `「${file}」` : ''}${args.sheet ? `的「${String(args.sheet)}」` : ''}数据`;
+    case 'diff_tables':
+      return `已完成两表差异比对${args.key_column ? `（主键：${String(args.key_column)}）` : ''}`;
+    case 'write_result':
+      return `已生成差异表「${String(args.output_name || '差异表.xlsx')}」`;
+    case 'format_summary':
+      return '已整理对账结果摘要';
+    case 'make_artifact':
+      return `已生成文件「${String(args.name || '生成文件')}」`;
+    default:
+      return '已完成这一处理步骤';
+  }
+}
+
 const LEFT_PANE_WIDTH_KEY = 'plugento.workbench.leftPaneWidth';
 const RIGHT_PANE_WIDTH_KEY = 'plugento.workbench.rightPaneWidth';
 const LEFT_PANE_DEFAULT = 264;
@@ -151,6 +221,8 @@ export default function App() {
   const [rightPaneWidth, setRightPaneWidth] = useState(() =>
     readPaneWidth(RIGHT_PANE_WIDTH_KEY, RIGHT_PANE_DEFAULT, RIGHT_PANE_MIN, RIGHT_PANE_MAX),
   );
+  const [workMode, setWorkMode] = useState<WorkMode>(readWorkMode);
+  const [dragActive, setDragActive] = useState(false);
 
   const uploading = uploadingCount > 0;
 
@@ -187,6 +259,24 @@ export default function App() {
       window.localStorage.setItem(RIGHT_PANE_WIDTH_KEY, String(rightPaneWidth));
     } catch {}
   }, [rightPaneWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORK_MODE_KEY, workMode);
+    } catch {}
+  }, [workMode]);
+
+  useEffect(() => {
+    const preventFileDrop = (event: DragEvent) => {
+      if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) event.preventDefault();
+    };
+    window.addEventListener('dragover', preventFileDrop);
+    window.addEventListener('drop', preventFileDrop);
+    return () => {
+      window.removeEventListener('dragover', preventFileDrop);
+      window.removeEventListener('drop', preventFileDrop);
+    };
+  }, []);
 
   async function loadSessions(activeToken: string) {
     const result = await apiRequest<PageResult<Session>>('/api/v1/sessions?page=1&size=100', activeToken);
@@ -285,6 +375,32 @@ export default function App() {
     } finally {
       setUploadingCount((count) => count - 1);
     }
+  }
+
+  function handleFileDragEnter(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    setDragActive(true);
+  }
+
+  function handleFileDragOver(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleFileDragLeave(event: ReactDragEvent<HTMLDivElement>) {
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) return;
+    setDragActive(false);
+  }
+
+  function handleFileDrop(event: ReactDragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    setDragActive(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 0) void Promise.all(files.map((file) => uploadFile(file)));
   }
 
   function toggleSkill(skill: Skill) {
@@ -537,10 +653,20 @@ export default function App() {
 
   const toolChainItems: ThoughtChainItemType[] = toolCards.map((card) => ({
     key: String(card.stepId),
-    title: card.toolName,
+    title: workMode === 'office' ? (TOOL_TITLES[toolShortName(card.toolName)] ?? '自动处理步骤') : card.toolName,
     description: card.status === 'running' ? '执行中…' : card.status === 'done' ? '完成' : '失败',
     status: card.status === 'running' ? 'loading' : card.status === 'done' ? 'success' : 'error',
-    content: card.argumentsJson ? <pre className="plugento-tool-args">{card.argumentsJson}</pre> : undefined,
+    content:
+      workMode === 'office' ? (
+        <Typography.Text type="secondary" className="plugento-tool-summary">
+          数据改动：{summarizeToolCall(card.toolName, card.argumentsJson)}
+        </Typography.Text>
+      ) : card.argumentsJson ? (
+        <details className="plugento-code-details">
+          <summary>查看工具参数</summary>
+          <pre className="plugento-tool-args">{card.argumentsJson}</pre>
+        </details>
+      ) : undefined,
   }));
 
   const renderSessionRow = (session: Session) => (
@@ -774,11 +900,34 @@ export default function App() {
               )}
             </div>
           </div>
-          <Badge status={busy ? 'processing' : 'success'} text={busy ? '运行中' : '就绪'} />
+          <Space size={12}>
+            <Segmented
+              size="small"
+              value={workMode}
+              onChange={(value) => setWorkMode(value as WorkMode)}
+              options={[
+                { label: '办公模式', value: 'office' },
+                { label: '编码模式', value: 'code' },
+              ]}
+            />
+            <Badge status={busy ? 'processing' : 'success'} text={busy ? '运行中' : '就绪'} />
+          </Space>
         </Layout.Header>
 
         <Layout.Content className="plugento-web-content" style={{ display: 'flex', minHeight: 0, overflow: 'hidden' }}>
-          <div className="plugento-chat-main">
+          <div
+            className={`plugento-chat-main${dragActive ? ' is-drop-target' : ''}`}
+            onDragEnter={handleFileDragEnter}
+            onDragOver={handleFileDragOver}
+            onDragLeave={handleFileDragLeave}
+            onDrop={handleFileDrop}
+          >
+            {dragActive && (
+              <div className="plugento-drop-overlay">
+                <PaperClipOutlined style={{ fontSize: 28 }} />
+                <Typography.Text strong>松开鼠标，上传附件</Typography.Text>
+              </div>
+            )}
             <div className="plugento-messages" ref={scrollRef}>
               {messages.length === 0 && !streamingText && toolCards.length === 0 && !pendingConfirmation ? (
                 <Flex align="center" justify="center" style={{ height: '100%' }}>
@@ -813,13 +962,19 @@ export default function App() {
                       title={
                         <Space>
                           <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                          需要确认：{pendingConfirmation.toolName}
+                          需要确认：{workMode === 'office' ? (TOOL_TITLES[toolShortName(pendingConfirmation.toolName)] ?? '文件操作') : pendingConfirmation.toolName}
                         </Space>
                       }
                     >
                       <Flex vertical gap={8}>
                         <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
-                        <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                        {workMode === 'office' ? (
+                          <Typography.Text type="secondary" className="plugento-tool-summary">
+                            数据改动：{summarizeToolCall(pendingConfirmation.toolName, pendingConfirmation.argumentsJson)}
+                          </Typography.Text>
+                        ) : (
+                          <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                        )}
                         <Space>
                           <Button type="primary" icon={<CheckOutlined />} onClick={() => void decideConfirmation(true)}>
                             同意执行
