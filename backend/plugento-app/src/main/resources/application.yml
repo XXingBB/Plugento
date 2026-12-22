@@ -58,6 +58,8 @@ plugento:
   extensions:
     dir: ${PLUGENTO_EXTENSIONS_DIR:plugins}
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}
+  plugins:
+    env-passthrough: ${PLUGENTO_PLUGIN_ENV_PASSTHROUGH:}
   scheduled-tasks:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
   acp:
